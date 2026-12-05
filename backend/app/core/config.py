@@ -34,12 +34,20 @@ class Settings(BaseSettings):
     # Uses SQLite dev fallback if PostgreSQL is not active
     DATABASE_URL: str = "sqlite:///./truthlens_dev.db"
 
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, v: str) -> str:
+        if isinstance(v, str) and v.startswith("postgres://"):
+            return v.replace("postgres://", "postgresql://", 1)
+        return v
+
     # Security & Tokens
     SECRET_KEY: str = "dev-secret-key-truthlens-change-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
     # CORS
+    BACKEND_CORS_ORIGIN_REGEX: str = r"https://.*\.vercel\.app"
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
