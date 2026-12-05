@@ -66,11 +66,20 @@ class EvidenceAnalysisService:
                 if ev.source_id is not None:
                     existing_evidence_map[ev.source_id] = ev
 
+        seen_title_keys = set()
         for src in sources:
             if src.id in existing_evidence_map and not force_refresh:
                 ev_rec = existing_evidence_map[src.id]
                 evidence_items.append(self._db_evidence_to_domain(ev_rec, src))
                 continue
+
+            # Avoid double-counting the exact same headline from the same domain across feeds
+            title_norm = " ".join((src.title or "").lower().split()[:8])
+            dedup_key = ((src.domain or "").lower().replace("www.", ""), title_norm)
+            if title_norm and dedup_key in seen_title_keys:
+                continue
+            if title_norm:
+                seen_title_keys.add(dedup_key)
 
             # Run analyzer
             try:

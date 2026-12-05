@@ -69,11 +69,11 @@ class SearchQueryGenerator:
                 generated.append(GeneratedQuery(clean, level, priority))
 
         # -------------------------------------------------------------
-        # Level 1: Core Claim / Near-Exact Distilled Search
+        # Level 1: Core Claim / Near-Exact Distilled Search (capped for precision)
         # -------------------------------------------------------------
         core_tokens = self._extract_core_keywords(claim_text)
         if core_tokens:
-            add_query(" ".join(core_tokens), "LEVEL_1_EXACT", priority=1)
+            add_query(" ".join(core_tokens[:9]), "LEVEL_1_EXACT", priority=1)
 
         # -------------------------------------------------------------
         # Level 2: Entity + Numbers/Events + Dates Search
@@ -109,7 +109,10 @@ class SearchQueryGenerator:
         # -------------------------------------------------------------
         # Level 4: Fact-Check Targeted Query (promote priority so max_queries=2 also checks fact-checks)
         # -------------------------------------------------------------
-        subject_tokens = entities[:2] or core_tokens[:4]
+        subject_tokens = list(entities[:2])
+        for tok in core_tokens:
+            if tok.lower() not in [s.lower() for s in subject_tokens] and len(subject_tokens) < 5:
+                subject_tokens.append(tok)
         if subject_tokens:
             add_query(f"{' '.join(subject_tokens)} fact check", "LEVEL_4_FACT_CHECK", priority=2)
 

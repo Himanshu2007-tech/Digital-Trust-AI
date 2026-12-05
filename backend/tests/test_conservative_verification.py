@@ -443,3 +443,81 @@ def test_history_unverified_filter_and_verdict_sort():
         assert "INSUFFICIENT_EVIDENCE" in verdicts
     finally:
         db.close()
+
+
+def test_evidence_analyzer_matches_short_verbs_and_synonyms():
+    """
+    Regression: 3-letter action verbs ('won') and semantic synonyms ('Champions')
+    must align predicates and classify corroborating headlines as SUPPORTING.
+    """
+    analyzer = RuleBasedEvidenceAnalyzer()
+    ev = analyzer.analyze_evidence(
+        claim_id=101,
+        claim_text="India won the 2024 T20 World Cup.",
+        source_id=1,
+        source_title="29th June 2024 - India became T20 World Champions after 17 years!",
+        source_snippet="India became T20 World Champions in the 2024 T20 World Cup final.",
+        source_url="https://www.cricbuzz.com/news/india-t20-2024",
+        source_domain="cricbuzz.com",
+        claim_entities=["India", "T20 World Cup"],
+    )
+    assert ev.evidence_type == EvidenceType.SUPPORTING
+
+
+def test_evidence_analyzer_matches_multiword_entity_subtokens_and_debunk():
+    """
+    Regression: Multi-word entities ('500 rupee notes') should match when >=2 core sub-tokens
+    appear in source text, allowing debunk language to register as CONTRADICTING.
+    """
+    analyzer = RuleBasedEvidenceAnalyzer()
+    ev = analyzer.analyze_evidence(
+        claim_id=102,
+        claim_text="RBI banned all 500 rupee notes in 2026.",
+        source_id=2,
+        source_title="Government debunks claim on discontinuation of 500 notes in 2026",
+        source_snippet="PIB Fact Check confirms the RBI 500 notes discontinuation claim is false.",
+        source_url="https://newsonair.gov.in/debunk-500-notes",
+        source_domain="newsonair.gov.in",
+        claim_entities=["RBI", "500 rupee notes"],
+    )
+    assert ev.evidence_type == EvidenceType.CONTRADICTING
+
+
+def test_evidence_analyzer_opposing_circulation_contradicts_ban():
+    """
+    Regression: Opposing-action phrases ('in circulation', 'legal tender') directly contradict
+    a 'banned' claim when core entities match.
+    """
+    analyzer = RuleBasedEvidenceAnalyzer()
+    ev = analyzer.analyze_evidence(
+        claim_id=103,
+        claim_text="RBI banned all 500 rupee notes in 2026.",
+        source_id=3,
+        source_title="RBI clarifies 500 notes remain legal tender in 2026",
+        source_snippet="Official statement says 500 rupee notes continue in circulation.",
+        source_url="https://www.news18.com/fact-check-500-notes",
+        source_domain="news18.com",
+        claim_entities=["RBI", "500 rupee notes"],
+    )
+    assert ev.evidence_type == EvidenceType.CONTRADICTING
+
+
+def test_verdict_engine_resolves_clear_independent_majority():
+    """
+    Regression: When independent domains clearly outnumber the opposing side (>=2x and >=2 domains)
+    without a single 0.90 authoritative override, VerdictEngine resolves in favor of the majority.
+    """
+    engine = RuleBasedVerdictEngine()
+    ev_items = [
+        make_item(1, 104, EvidenceType.SUPPORTING, "reuters.com", "Reuters", "India won the T20 World Cup in 2024."),
+        make_item(2, 104, EvidenceType.SUPPORTING, "bbc.com", "BBC", "India became T20 World Cup 2024 champions."),
+        make_item(3, 104, EvidenceType.SUPPORTING, "apnews.com", "AP News", "India clinched the 2024 T20 World Cup title."),
+        make_item(4, 104, EvidenceType.CONTRADICTING, "ndtv.com", "NDTV", "Report questioned match scheduling controversy."),
+    ]
+    res = engine.determine_verdict(
+        claim_id=104,
+        claim_text="India won the 2024 T20 World Cup.",
+        evidence=ev_items,
+        comparisons=[]
+    )
+    assert res.verdict == VerdictType.SUPPORTED

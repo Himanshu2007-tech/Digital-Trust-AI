@@ -3,7 +3,7 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 from typing import List
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 import httpx
 
 from app.verification.search.base import SearchProvider
@@ -21,10 +21,16 @@ def _strip_html(raw: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+def _title_fingerprint(title: str) -> str:
+    """Normalized key to deduplicate identical headlines across Bing/Google RSS."""
+    words = re.findall(r"[a-z0-9]+", (title or "").lower())
+    return " ".join(words[:10])
+
+
 class DuckDuckGoSearchProvider(SearchProvider):
     """
-    Zero-API-key live search provider combining Google News RSS, Wikipedia search API,
-    and DDGS web search so verification remains fast, accurate, and resilient.
+    Zero-API-key live search provider combining Bing News RSS (full descriptions + direct URLs),
+    Google News RSS (fresh reporting + fact-checks), Wikipedia API, and DDGS fallback.
     """
 
     @property
@@ -33,6 +39,58 @@ class DuckDuckGoSearchProvider(SearchProvider):
 
     def is_configured(self) -> bool:
         return True
+
+    def _search_bing_news_rss(
+        self, query: str, max_results: int = 5
+    ) -> List[NormalizedSearchResult]:
+        results: List[NormalizedSearchResult] = []
+        url = "https://www.bing.com/news/search"
+        params = {"q": query, "format": "rss", "mkt": "en-IN"}
+        try:
+            with httpx.Client(timeout=7.0, follow_redirects=True) as client:
+                resp = client.get(
+                    url,
+                    params=params,
+                    headers={"User-Agent": "Mozilla/5.0 TruthLensAI/1.0"},
+                )
+                if resp.status_code != 200 or not resp.text:
+                    return results
+                root = ET.fromstring(resp.text)
+                for item in root.findall(".//item")[:max_results]:
+                    raw_title = _strip_html(item.findtext("title") or "")
+                    raw_link = (item.findtext("link") or "").strip()
+                    desc = _strip_html(item.findtext("description") or "")
+                    pub_date = (item.findtext("pubDate") or "").strip() or None
+
+                    # Extract publisher from <News:Source> regardless of XML namespace prefix
+                    publisher_name = None
+                    for child in item:
+                        if child.tag.lower().endswith("source") and child.text:
+                            publisher_name = child.text.strip()
+                            break
+
+                    # Extract real article URL from Bing apiclick wrapper (&url=...)
+                    real_url = raw_link
+                    if "bing.com/news/apiclick" in raw_link:
+                        qs = parse_qs(urlparse(raw_link).query)
+                        if qs.get("url"):
+                            real_url = qs["url"][0]
+
+                    snippet = desc or raw_title
+                    norm = validate_and_normalize_result(
+                        title=raw_title,
+                        url=real_url,
+                        snippet=snippet,
+                        query=query,
+                        provider="bing_news_rss",
+                        published_at=pub_date,
+                        publisher_override=publisher_name,
+                    )
+                    if norm:
+                        results.append(NormalizedSearchResult(**norm))
+        except Exception as exc:
+            logger.warning(f"Bing News RSS search skipped for '{query}': {exc}")
+        return results
 
     def _search_google_news_rss(
         self, query: str, max_results: int = 5, edition: tuple = ("en-IN", "IN", "IN:en")
@@ -134,32 +192,47 @@ class DuckDuckGoSearchProvider(SearchProvider):
     def search(self, query: str, max_results: int = 5) -> List[NormalizedSearchResult]:
         results: List[NormalizedSearchResult] = []
         seen_urls = set()
+        seen_titles = set()
 
-        news_quota = max(2, (max_results + 1) // 2)
+        def _add_unique(item: NormalizedSearchResult) -> bool:
+            if item.canonical_url in seen_urls:
+                return False
+            fp = _title_fingerprint(item.title)
+            if fp and (item.domain, fp) in seen_titles:
+                return False
+            seen_urls.add(item.canonical_url)
+            if fp:
+                seen_titles.add((item.domain, fp))
+            results.append(item)
+            return True
+
+        bing_quota = max(3, max_results)
+        gnews_quota = max(2, (max_results + 1) // 2)
         wiki_quota = max(1, max_results // 3)
 
-        # 1. Google News RSS (fresh reporting & fact-checks across global/India editions)
-        news_results = self._search_google_news_rss(query, max_results=news_quota, edition=("en-IN", "IN", "IN:en"))
-        if len(news_results) < news_quota:
-            us_news = self._search_google_news_rss(query, max_results=news_quota, edition=("en-US", "US", "US:en"))
-            news_results.extend(us_news)
+        # 1. Bing News RSS (richest multi-sentence descriptions + direct publisher URLs)
+        bing_results = self._search_bing_news_rss(query, max_results=bing_quota)
 
-        # 2. Wikipedia search API (fast, reliable factual context & historical dates)
+        # 2. Google News RSS (fresh news & fact-checks across India/Global)
+        gnews_results = self._search_google_news_rss(query, max_results=gnews_quota, edition=("en-IN", "IN", "IN:en"))
+        if len(gnews_results) < gnews_quota:
+            gnews_results.extend(
+                self._search_google_news_rss(query, max_results=gnews_quota, edition=("en-US", "US", "US:en"))
+            )
+
+        # 3. Wikipedia search API (clean encyclopedic context & historical dates)
         wiki_results = self._search_wikipedia(query, max_results=wiki_quota)
 
-        # Interleave news + encyclopedia results
-        max_len = max(len(news_results), len(wiki_results))
+        # Interleave Bing News (rich snippets) -> Google News -> Wikipedia
+        max_len = max(len(bing_results), len(gnews_results), len(wiki_results))
         for idx in range(max_len):
-            for bucket in (news_results, wiki_results):
+            for bucket in (bing_results, gnews_results, wiki_results):
                 if idx < len(bucket):
-                    item = bucket[idx]
-                    if item.canonical_url not in seen_urls:
-                        seen_urls.add(item.canonical_url)
-                        results.append(item)
-                        if len(results) >= max_results:
-                            return results
+                    _add_unique(bucket[idx])
+                    if len(results) >= max_results:
+                        return results
 
-        # 3. Supplement with DDGS web search only if still below max_results,
+        # 4. Supplement with DDGS web search only if still below max_results,
         # bounded by a strict 4s wall-clock cap so UI verification never hangs on slow scrapers.
         if len(results) < max_results:
             from concurrent.futures import ThreadPoolExecutor
@@ -190,9 +263,8 @@ class DuckDuckGoSearchProvider(SearchProvider):
                         query=query,
                         provider=self.provider_name
                     )
-                    if norm and norm["canonical_url"] not in seen_urls:
-                        seen_urls.add(norm["canonical_url"])
-                        results.append(NormalizedSearchResult(**norm))
+                    if norm:
+                        _add_unique(NormalizedSearchResult(**norm))
             except Exception as exc:
                 logger.info(f"DDGS supplement skipped/timed out for '{query}': {exc}")
 

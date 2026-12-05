@@ -31,6 +31,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Alert } from "@/components/ui/Alert";
+import { VerificationBanner } from "@/components/ui/VerificationBanner";
 import { sanitizeHref } from "@/lib/utils";
 import {
   extractTextClaims,
@@ -477,6 +478,11 @@ export default function VerifyInformationPage() {
       {/* 4. Verification Results Layout */}
       {result && (
         <section className="space-y-6">
+          <VerificationBanner
+            supportingCount={supportingArgumentsCount}
+            contradictingCount={contradictingArgumentsCount}
+          />
+
           {/* Argument Count Comparison Card (Verified vs Unverified, No Graph) */}
           <div className="rounded-2xl border border-slate-200/90 dark:border-surface-borderDark bg-white dark:bg-[#0c1427] p-6 shadow-xs space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-4">

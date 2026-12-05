@@ -195,11 +195,15 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         claim_dates: Optional[List[str]] = None,
     ) -> ExtractedEvidenceItem:
         claim_clean = claim_text.strip()
-        combined_source_text = ""
-        if source_title:
-            combined_source_text += source_title.strip() + ". "
-        if source_snippet:
-            combined_source_text += source_snippet.strip()
+        title_clean = (source_title or "").strip()
+        snippet_clean = (source_snippet or "").strip()
+        if title_clean and snippet_clean:
+            if snippet_clean.lower().startswith(title_clean.lower()[:40]):
+                combined_source_text = snippet_clean
+            else:
+                combined_source_text = f"{title_clean}. {snippet_clean}"
+        else:
+            combined_source_text = title_clean or snippet_clean
 
         combined_source_text = combined_source_text.strip()
 
@@ -260,7 +264,8 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
             source_nums=source_nums,
             claim_temporal=claim_temporal,
             source_temporal=source_temporal,
-            passage_score=passage_score
+            passage_score=passage_score,
+            publish_date=publish_date,
         )
 
         norm_rel_score = 0.9 if relevance_tier == EvidenceRelevance.HIGH else (0.6 if relevance_tier == EvidenceRelevance.MEDIUM else 0.25)
@@ -287,13 +292,34 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
             explanation=explanation
         )
 
-    @staticmethod
-    def _stem_token(tok: str) -> str:
-        """Lightweight suffix stripping so inflections like landed/lands, approved/approves match."""
+    _SYNONYM_GROUPS = {
+        "land_c": {"land", "landed", "lands", "landing", "touchdown", "touched"},
+        "ban_c": {"ban", "banned", "bans", "prohibit", "prohibited", "outlaw", "outlawed", "block", "blocked", "withdraw", "withdrawing", "discontinue", "discontinuation", "stop", "stopped"},
+        "win_c": {"win", "wins", "won", "winner", "winners", "champion", "champions", "victory", "title"},
+        "approve_c": {"approve", "approved", "approves", "pass", "passed", "enact", "enacted", "clear", "cleared", "sanction", "sanctioned", "sign", "signed"},
+        "launch_c": {"launch", "launched", "launches", "deploy", "deployed", "deploys", "unveil", "unveiled"},
+        "confirm_c": {"confirm", "confirmed", "confirms", "declare", "declared", "announce", "announced", "announces", "verify", "verified"},
+        "cut_c": {"cut", "cuts", "slash", "slashed", "reduce", "reduced", "lower", "lowered", "trim", "trimmed", "drop", "dropped"},
+        "increase_c": {"increase", "increased", "hike", "hiked", "raise", "raised", "boost", "boosted", "surge", "surged"},
+        "death_c": {"die", "died", "dies", "dead", "kill", "killed", "kills", "passed"},
+        "alive_c": {"alive", "survived", "survives", "healthy", "recovering"},
+        "arrest_c": {"arrest", "arrested", "detain", "detained", "apprehended"},
+        "resign_c": {"resign", "resigned", "resigns", "quit", "quits", "stepped"},
+    }
+    _WORD_TO_CONCEPT = {
+        word: concept for concept, words in _SYNONYM_GROUPS.items() for word in words
+    }
+
+    @classmethod
+    def _stem_token(cls, tok: str) -> str:
+        """Maps common synonyms to canonical action concepts and strips inflection suffixes."""
         w = tok.lower()
+        if w in cls._WORD_TO_CONCEPT:
+            return cls._WORD_TO_CONCEPT[w]
         for suffix in ("ations", "ation", "ments", "ment", "ingly", "edly", "ing", "ied", "ies", "ed", "es", "s", "ly"):
             if len(w) > len(suffix) + 3 and w.endswith(suffix):
-                return w[:-len(suffix)]
+                stem = w[:-len(suffix)]
+                return cls._WORD_TO_CONCEPT.get(stem, stem)
         return w
 
     def _select_best_passage(
@@ -338,8 +364,14 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         source_lower = source_text.lower()
         matched = []
         for ent in entities:
-            if ent.lower() in source_lower:
+            ent_lower = ent.lower().strip()
+            if ent_lower in source_lower:
                 matched.append(ent)
+            else:
+                # For multi-word entities (e.g. "500 rupee notes"), match if >=2 significant sub-tokens appear
+                ent_parts = [p for p in re.findall(r"[a-z0-9]{3,}", ent_lower) if p not in {"the", "and", "for", "of"}]
+                if len(ent_parts) >= 2 and sum(1 for p in ent_parts if p in source_lower) >= 2:
+                    matched.append(ent)
 
         # Also check capitalized tokens from claim
         claim_capitalized = set(re.findall(r"\b[A-Z][a-zA-Z0-9]+\b", claim))
@@ -373,11 +405,14 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         claim_lower = claim_text.lower()
         source_lower = source_passage.lower()
         stop_tokens = {
-            "that", "with", "from", "were", "been", "have", "said", "also", "into",
-            "this", "about", "their", "will", "would", "could", "should", "after",
-            "before", "during", "under", "over", "between", "through", "news", "report"
+            "the", "and", "for", "was", "are", "has", "had", "not", "its", "did", "who",
+            "all", "new", "one", "two", "can", "may", "out", "now", "but", "she", "him",
+            "his", "her", "our", "you", "via", "per", "that", "with", "from", "were", "been",
+            "have", "said", "also", "into", "this", "about", "their", "will", "would",
+            "could", "should", "after", "before", "during", "under", "over", "between",
+            "through", "news", "report"
         }
-        claim_tokens = set(re.findall(r"\b[a-zA-Z]{4,}\b", claim_lower)) - stop_tokens
+        claim_tokens = set(re.findall(r"\b[a-zA-Z]{3,}\b", claim_lower)) - stop_tokens
         for ent in matched_entities:
             for ent_w in ent.lower().split():
                 claim_tokens.discard(ent_w)
@@ -385,7 +420,7 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         if not claim_tokens:
             return 0.0, 0
 
-        source_words = set(re.findall(r"\b[a-zA-Z]{4,}\b", source_lower))
+        source_words = set(re.findall(r"\b[a-zA-Z]{3,}\b", source_lower))
         source_stems = {self._stem_token(w) for w in source_words}
         matched_tokens = [
             tok for tok in claim_tokens
@@ -405,6 +440,7 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         source_temporal: List[Dict[str, Any]],
         passage_score: float,
         full_source_text: Optional[str] = None,
+        publish_date: Optional[str] = None,
     ) -> Tuple[EvidenceType, float, EvidenceRelevance, str]:
         claim_lower = claim_text.lower()
         source_lower = source_passage.lower()
@@ -524,6 +560,27 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
                 "Directional contradiction: Claim asserts increase, whereas source reports cut/reduction."
             )
 
+        # Opposing action concept detection (e.g. banned vs continues/in circulation; dead vs alive)
+        claim_concepts = {self._stem_token(w) for w in re.findall(r"\b[a-zA-Z]{3,}\b", claim_lower)}
+        source_concepts = {self._stem_token(w) for w in re.findall(r"\b[a-zA-Z]{3,}\b", combined_lower)}
+        if "death_c" in claim_concepts and "alive_c" in source_concepts and entity_match:
+            return (
+                EvidenceType.CONTRADICTING,
+                0.92,
+                EvidenceRelevance.HIGH,
+                "Action contradiction: Claim asserts death/fatality, whereas source reports survival/alive."
+            )
+        if "ban_c" in claim_concepts and any(
+            re.search(p, combined_lower)
+            for p in [r"\bin circulation\b", r"\blegal tender\b", r"\bremains valid\b", r"\bcontinues to be\b", r"\bno plan to stop\b"]
+        ) and entity_match:
+            return (
+                EvidenceType.CONTRADICTING,
+                0.92,
+                EvidenceRelevance.HIGH,
+                "Status contradiction: Claim asserts ban/withdrawal, whereas source confirms active status / legal tender."
+            )
+
         explicit_refutation_patterns = [
             r"\bdenied\b", r"\bdenies\b", r"\brejected\b", r"\brejects\b",
             r"\brefuted\b", r"\bdebunked\b", r"\bdebunks\b", r"\bbusts\b", r"\bhoax\b",
@@ -621,12 +678,13 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
 
         # Temporal constraint: If claim has explicit year/date, source must corroborate if years are present
         full_temporal = extract_dates_and_years(full_source_text) if full_source_text else source_temporal
+        pub_temporal = extract_dates_and_years(publish_date) if publish_date else []
+        combined_source_years = [t["value"] for t in (full_temporal + pub_temporal) if t.get("type") == "year"]
         temporal_ok = True
-        if claim_temporal and full_temporal:
+        if claim_temporal and combined_source_years:
             claim_years = [t["value"] for t in claim_temporal if t.get("type") == "year"]
-            source_years = [t["value"] for t in full_temporal if t.get("type") == "year"]
-            if claim_years and source_years:
-                temporal_ok = any(cy in source_years for cy in claim_years)
+            if claim_years:
+                temporal_ok = any(cy in combined_source_years for cy in claim_years)
 
         # Strict Supporting evidence standard: require BOTH entity match AND genuine predicate overlap
         predicate_aligned = kw_matched_count >= 1 and (kw_ratio >= 0.35 or kw_matched_count >= 2)

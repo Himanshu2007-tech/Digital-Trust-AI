@@ -37,6 +37,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { VerificationBanner } from "@/components/ui/VerificationBanner";
 import { fetchHistoryDetail, reverifyInvestigation, toggleArchiveInvestigation, generateReport, getReportDownloadUrl } from "@/lib/api";
 import { HistoryDetailResponse } from "@/types/api";
 import { formatDate } from "@/lib/utils";
@@ -351,6 +352,16 @@ export default function HistoryDetailPage() {
           </button>
         </div>
       )}
+
+      {/* Top Highlighted Verification Decision Banner */}
+      <VerificationBanner
+        supportingCount={(dossier.evidence || []).filter(
+          (ev: any) => (ev.evidence_type || "").toUpperCase() === "SUPPORTING"
+        ).length}
+        contradictingCount={(dossier.evidence || []).filter(
+          (ev: any) => (ev.evidence_type || "").toUpperCase() === "CONTRADICTING"
+        ).length}
+      />
 
       {/* Dossier Header Card */}
       <Card className="p-6 bg-gradient-to-br from-slate-900 to-slate-950 text-white border-slate-800 shadow-md">

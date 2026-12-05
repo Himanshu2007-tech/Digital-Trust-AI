@@ -229,9 +229,20 @@ class RuleBasedVerdictEngine(VerdictEngine):
         # 4. Conflicting Sources (Both Support and Contradiction)
         # ==========================================
         if supp_items and contra_items:
-            # Check if resolved by primary vs secondary authority
+            def _unique_cred_domains(items: List[ExtractedEvidenceItem]) -> int:
+                doms = set()
+                for item in items:
+                    if EvidenceEvaluator.get_item_source_quality(item) >= 0.65:
+                        d = (item.domain or "").lower().replace("www.", "")
+                        if d:
+                            doms.add(d)
+                return len(doms)
+
+            # Check if resolved by primary vs secondary authority or clear independent consensus
             max_supp_q = max(EvidenceEvaluator.get_item_source_quality(e) for e in supp_items)
             max_contra_q = max(EvidenceEvaluator.get_item_source_quality(e) for e in contra_items)
+            supp_dom_count = _unique_cred_domains(supp_items)
+            contra_dom_count = _unique_cred_domains(contra_items)
 
             if max_contra_q >= 0.90 and max_supp_q <= 0.60:
                 verdict = VerdictType.CONTRADICTED
@@ -243,6 +254,18 @@ class RuleBasedVerdictEngine(VerdictEngine):
                 verdict = VerdictType.SUPPORTED
                 explanation = (
                     "Supported by official or primary documentation, which decisively outweighs conflicting uncorroborated reports."
+                )
+            elif supp_dom_count >= 2 and supp_dom_count >= contra_dom_count * 2 and max_contra_q < 0.90:
+                verdict = VerdictType.SUPPORTED
+                explanation = (
+                    f"Supported by stronger independent news corroboration ({len(supp_items)} supporting vs "
+                    f"{len(contra_items)} contradicting arguments)."
+                )
+            elif contra_dom_count >= 2 and contra_dom_count >= supp_dom_count * 2 and max_supp_q < 0.90:
+                verdict = VerdictType.CONTRADICTED
+                explanation = (
+                    f"Contradicted by stronger independent reporting ({len(contra_items)} contradicting vs "
+                    f"{len(supp_items)} supporting arguments)."
                 )
             else:
                 # Genuine conflict across credible sources -> MIXED

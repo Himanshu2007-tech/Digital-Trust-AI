@@ -19,6 +19,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Alert } from "@/components/ui/Alert";
+import { VerificationBanner } from "@/components/ui/VerificationBanner";
 import { sanitizeHref } from "@/lib/utils";
 import { verifyNewsUrl } from "@/lib/api";
 import {
@@ -430,6 +431,11 @@ export default function VerifyUrlPage() {
       {result && (
         <div className="space-y-8">
           <div className="space-y-6">
+            <VerificationBanner
+              supportingCount={supportingArgumentsCount}
+              contradictingCount={contradictingArgumentsCount}
+            />
+
             {/* Argument Count Verdict & Article Summary Card */}
             <Card className="p-6 space-y-5">
               <div>
