@@ -244,15 +244,16 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         claim_temporal = extract_dates_and_years(claim_clean)
         source_temporal = extract_dates_and_years(best_passage)
 
-        # 3. Check entity overlap
+        # 3. Check entity overlap across combined source text (title + snippet)
         entity_match, matched_entities = self._evaluate_entities(
-            claim_clean, best_passage, claim_entities or []
+            claim_clean, combined_source_text, claim_entities or []
         )
 
         # 4. Check for Negation & Stance
         stance, confidence, relevance_tier, explanation = self._determine_stance(
             claim_text=claim_clean,
             source_passage=best_passage,
+            full_source_text=combined_source_text,
             entity_match=entity_match,
             matched_entities=matched_entities,
             claim_nums=claim_nums,
@@ -286,6 +287,15 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
             explanation=explanation
         )
 
+    @staticmethod
+    def _stem_token(tok: str) -> str:
+        """Lightweight suffix stripping so inflections like landed/lands, approved/approves match."""
+        w = tok.lower()
+        for suffix in ("ations", "ation", "ments", "ment", "ingly", "edly", "ing", "ied", "ies", "ed", "es", "s", "ly"):
+            if len(w) > len(suffix) + 3 and w.endswith(suffix):
+                return w[:-len(suffix)]
+        return w
+
     def _select_best_passage(
         self, claim: str, sentences: List[str], entities: List[str]
     ) -> Tuple[str, float]:
@@ -296,6 +306,7 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         claim_tokens = set(re.findall(r"\b[a-zA-Z0-9_\$₹%]{3,}\b", claim.lower()))
         stop_words = {"the", "and", "for", "that", "this", "with", "from", "were", "been", "have", "said", "also", "into"}
         claim_meaningful = claim_tokens - stop_words
+        claim_stems = {self._stem_token(t) for t in claim_meaningful}
 
         best_sentence = sentences[0]
         max_score = -1.0
@@ -303,13 +314,16 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         for sent in sentences:
             sent_lower = sent.lower()
             sent_tokens = set(re.findall(r"\b[a-zA-Z0-9_\$₹%]{3,}\b", sent_lower))
-            overlap = claim_meaningful.intersection(sent_tokens)
-            score = len(overlap) / max(len(claim_meaningful), 1)
+            sent_stems = {self._stem_token(t) for t in sent_tokens}
+            overlap = claim_stems.intersection(sent_stems)
+            score = len(overlap) / max(len(claim_stems), 1)
 
-            # Bonus for named entity matches
+            # Capped bonus for named entity matches so entities alone cannot fake predicate alignment
+            entity_bonus = 0.0
             for ent in entities:
                 if ent.lower() in sent_lower:
-                    score += 0.3
+                    entity_bonus += 0.15
+            score += min(entity_bonus, 0.25)
 
             if score > max_score:
                 max_score = score
@@ -320,7 +334,7 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
     def _evaluate_entities(
         self, claim: str, source_text: str, entities: List[str]
     ) -> Tuple[bool, List[str]]:
-        """Checks if key entities in the claim are referenced in the source text."""
+        """Checks if key entities or core topic terms in the claim are referenced in the source text."""
         source_lower = source_text.lower()
         matched = []
         for ent in entities:
@@ -329,13 +343,55 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
 
         # Also check capitalized tokens from claim
         claim_capitalized = set(re.findall(r"\b[A-Z][a-zA-Z0-9]+\b", claim))
-        for cap in claim_capitalized:
-            if cap.lower() in ["the", "in", "on", "at", "for", "and", "according"]:
-                continue
+        skip_caps = {"the", "in", "on", "at", "for", "and", "according", "breaking", "news"}
+        meaningful_caps = [cap for cap in claim_capitalized if cap.lower() not in skip_caps]
+        for cap in meaningful_caps:
             if cap.lower() in source_lower and cap not in matched:
                 matched.append(cap)
 
-        return (len(matched) > 0 or len(entities) == 0), matched
+        if entities:
+            return len(matched) > 0, matched
+
+        if len(matched) > 0:
+            return True, matched
+
+        # Fallback when claim has no extracted entity list or no capitalized match:
+        # require at least 2 meaningful non-stopword content tokens/stems to overlap.
+        content_tokens = set(re.findall(r"\b[a-z]{4,}\b", claim.lower())) - {
+            "that", "with", "from", "were", "been", "have", "said", "also", "into",
+            "this", "about", "their", "occurred", "yesterday", "today", "tomorrow"
+        }
+        source_tokens = set(re.findall(r"\b[a-z]{4,}\b", source_lower))
+        c_stems = {self._stem_token(t) for t in content_tokens}
+        s_stems = {self._stem_token(t) for t in source_tokens}
+        return len(c_stems.intersection(s_stems)) >= 2, matched
+
+    def _compute_predicate_overlap(
+        self, claim_text: str, source_passage: str, matched_entities: List[str]
+    ) -> Tuple[float, int]:
+        """Measures overlap of meaningful non-entity action/predicate tokens between claim and passage."""
+        claim_lower = claim_text.lower()
+        source_lower = source_passage.lower()
+        stop_tokens = {
+            "that", "with", "from", "were", "been", "have", "said", "also", "into",
+            "this", "about", "their", "will", "would", "could", "should", "after",
+            "before", "during", "under", "over", "between", "through", "news", "report"
+        }
+        claim_tokens = set(re.findall(r"\b[a-zA-Z]{4,}\b", claim_lower)) - stop_tokens
+        for ent in matched_entities:
+            for ent_w in ent.lower().split():
+                claim_tokens.discard(ent_w)
+
+        if not claim_tokens:
+            return 0.0, 0
+
+        source_words = set(re.findall(r"\b[a-zA-Z]{4,}\b", source_lower))
+        source_stems = {self._stem_token(w) for w in source_words}
+        matched_tokens = [
+            tok for tok in claim_tokens
+            if tok in source_words or self._stem_token(tok) in source_stems
+        ]
+        return len(matched_tokens) / len(claim_tokens), len(matched_tokens)
 
     def _determine_stance(
         self,
@@ -347,13 +403,23 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         source_nums: List[Dict[str, Any]],
         claim_temporal: List[Dict[str, Any]],
         source_temporal: List[Dict[str, Any]],
-        passage_score: float
+        passage_score: float,
+        full_source_text: Optional[str] = None,
     ) -> Tuple[EvidenceType, float, EvidenceRelevance, str]:
         claim_lower = claim_text.lower()
         source_lower = source_passage.lower()
+        combined_lower = (full_source_text or source_passage).lower()
 
-        # If entities do not match at all and passage overlap is very low -> INSUFFICIENT
-        if not entity_match and passage_score < 0.25:
+        kw_ratio, kw_matched_count = self._compute_predicate_overlap(
+            claim_text, source_passage, matched_entities
+        )
+        if kw_matched_count == 0 and full_source_text and full_source_text != source_passage:
+            kw_ratio, kw_matched_count = self._compute_predicate_overlap(
+                claim_text, full_source_text, matched_entities
+            )
+
+        # Relevance gate: reject unrelated snippets BEFORE checking numbers/dates/negations
+        if not entity_match and passage_score < 0.30:
             return (
                 EvidenceType.INSUFFICIENT,
                 0.85,
@@ -361,14 +427,21 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
                 "Source does not match primary claim entities or key assertions."
             )
 
+        if kw_matched_count == 0 and passage_score < 0.35:
+            return (
+                EvidenceType.INSUFFICIENT,
+                0.82,
+                EvidenceRelevance.LOW,
+                "Source shares insufficient relevant assertions with the claim to verify or refute it."
+            )
+
         # ==========================================
         # 1. Numerical Analysis (Discrepancy / Match)
         # ==========================================
-        if claim_nums and source_nums:
+        if claim_nums and source_nums and (kw_matched_count >= 1 or passage_score >= 0.35):
             for c_num in claim_nums:
                 c_val = c_num["value"]
                 c_unit = c_num["unit"]
-                # Look for matching or conflicting number in source
                 exact_match_found = False
                 conflict_found = False
                 conflict_val = None
@@ -380,8 +453,10 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
                     if c_val == s_val and (not c_unit or not s_unit or c_unit == s_unit):
                         exact_match_found = True
                         break
-                    elif c_val != s_val and (c_unit == s_unit or (not c_unit and not s_unit)):
-                        # If both are percentages, or both have same currency/unit, conflict!
+                    elif c_val != s_val and (
+                        (c_unit and s_unit and c_unit == s_unit)
+                        or (not c_unit and not s_unit and kw_matched_count >= 2)
+                    ):
                         conflict_found = True
                         conflict_val = s_num["raw"]
 
@@ -392,14 +467,11 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
                         EvidenceRelevance.HIGH,
                         f"Numerical conflict: Claim asserts {c_num['raw']}, but source specifies {conflict_val}."
                     )
-                if exact_match_found:
-                    # Proceed to check if negated or confirmed
-                    pass
 
         # ==========================================
         # 2. Date / Temporal Analysis
         # ==========================================
-        if claim_temporal and source_temporal:
+        if claim_temporal and source_temporal and (kw_matched_count >= 2 or kw_ratio >= 0.30):
             claim_years = [t["value"] for t in claim_temporal if t.get("type") == "year"]
             source_years = [t["value"] for t in source_temporal if t.get("type") == "year"]
 
@@ -436,8 +508,7 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         source_has_stability = any(re.search(pat, source_lower) for pat in STABILITY_PATTERNS)
         source_has_decrease = any(re.search(pat, source_lower) for pat in CHANGE_DECREASE_PATTERNS)
 
-        # E.g. Claim: "increased repo rate" vs Source: "kept unchanged" or "maintained steady"
-        if claim_has_increase and source_has_stability:
+        if claim_has_increase and source_has_stability and kw_matched_count >= 1:
             return (
                 EvidenceType.CONTRADICTING,
                 0.95,
@@ -445,7 +516,7 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
                 "Action contradiction: Claim asserts increase/change, but source reports status quo / unchanged."
             )
 
-        if claim_has_increase and source_has_decrease:
+        if claim_has_increase and source_has_decrease and kw_matched_count >= 1:
             return (
                 EvidenceType.CONTRADICTING,
                 0.95,
@@ -453,16 +524,57 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
                 "Directional contradiction: Claim asserts increase, whereas source reports cut/reduction."
             )
 
-        # Affirmative claim vs explicitly negated source statement
-        if not claim_has_negation and source_has_negation:
-            # Check if negation applies to predicate
-            neg_match = [pat for pat in NEGATION_PATTERNS if re.search(pat, source_lower)]
-            return (
-                EvidenceType.CONTRADICTING,
-                0.90,
-                EvidenceRelevance.HIGH,
-                f"Negation contradiction: Source explicitly negates or refutes assertion ({neg_match[0]})."
-            )
+        explicit_refutation_patterns = [
+            r"\bdenied\b", r"\bdenies\b", r"\brejected\b", r"\brejects\b",
+            r"\brefuted\b", r"\bdebunked\b", r"\bdebunks\b", r"\bbusts\b", r"\bhoax\b",
+            r"\bfake\b", r"\bfake news\b", r"\bfalse claim\b", r"\bno truth\b",
+            r"\bno evidence\b", r"\bfalsely claimed\b", r"\bviral claim is false\b",
+            r"\bunfounded\b", r"\bdoctored\b", r"\bmorphed\b", r"\bmanipulated\b",
+            r"\bbogus\b", r"\bclarifies that no\b", r"\buntrue\b", r"\bfalse\b",
+            r"\bdid not happen\b", r"\?\s*no[!.]?(?:\s|$)",
+            r"\bfact[- ]check.*\b(?:false|fake|no|misleading|untrue)\b"
+        ]
+        source_has_explicit_refutation = any(
+            re.search(pat, combined_lower) for pat in explicit_refutation_patterns
+        )
+        source_has_negation_anywhere = source_has_negation or source_has_explicit_refutation
+
+        # Require either explicit refutation/debunking OR generic negation proximate to a claim predicate token
+        if not claim_has_negation and source_has_negation_anywhere:
+            if source_has_explicit_refutation and (entity_match or kw_matched_count >= 1):
+                neg_match = [pat for pat in explicit_refutation_patterns if re.search(pat, combined_lower)]
+                return (
+                    EvidenceType.CONTRADICTING,
+                    0.90,
+                    EvidenceRelevance.HIGH,
+                    f"Refutation detected: Source explicitly negates or refutes assertion ({neg_match[0]})."
+                )
+            elif kw_matched_count >= 2 or kw_ratio >= 0.35:
+                # Verify that generic negation (e.g. 'not', 'no', 'never') applies to a claim keyword
+                # within the same local window rather than an unrelated subordinate clause.
+                source_words = re.findall(r"\b[a-zA-Z0-9]+\b", source_lower)
+                claim_content_words = set(re.findall(r"\b[a-zA-Z]{4,}\b", claim_lower)) - {
+                    "that", "with", "from", "were", "been", "have", "said", "also", "into",
+                    "this", "about", "their", "will", "would", "could", "should", "after",
+                    "before", "during", "under", "over", "between", "through", "news", "report"
+                }
+                neg_trigger_words = {"not", "no", "never", "halted", "dismissed", "disputed", "incorrect", "denial", "refused", "failed"}
+                proximate_negation = False
+                for idx_w, w in enumerate(source_words):
+                    if w in neg_trigger_words:
+                        window = source_words[max(0, idx_w - 3):min(len(source_words), idx_w + 5)]
+                        if any(tok in claim_content_words or any(tok.startswith(cw[:4]) for cw in claim_content_words if len(cw) >= 4) for tok in window if tok not in neg_trigger_words):
+                            proximate_negation = True
+                            break
+
+                if proximate_negation:
+                    neg_match = [pat for pat in NEGATION_PATTERNS if re.search(pat, source_lower)]
+                    return (
+                        EvidenceType.CONTRADICTING,
+                        0.88,
+                        EvidenceRelevance.HIGH,
+                        f"Negation contradiction: Source negates core claim predicate ({neg_match[0]})."
+                    )
 
         # Weak predicates: e.g. "considered" vs "approved"
         source_has_weak_predicate = any(re.search(pat, source_lower) for pat in WEAK_CONTEXT_PREDICATES)
@@ -497,16 +609,6 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         # ==========================================
         # 4. Confirmation / Supporting
         # ==========================================
-        # Extract meaningful claim tokens (excluding entities and generic stop words)
-        claim_meaningful_tokens = set(re.findall(r"\b[a-zA-Z]{4,}\b", claim_lower)) - {
-            "that", "with", "from", "were", "been", "have", "said", "also", "into", "this", "about", "their"
-        }
-        for ent in matched_entities:
-            for ent_w in ent.lower().split():
-                claim_meaningful_tokens.discard(ent_w)
-
-        source_has_action = any(tok in source_lower for tok in claim_meaningful_tokens)
-
         # Numerical constraint: If claim has explicit numbers, source must corroborate at least one
         numerical_ok = True
         if claim_nums:
@@ -518,15 +620,17 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
                 numerical_ok = bool(c_vals.intersection(s_vals))
 
         # Temporal constraint: If claim has explicit year/date, source must corroborate if years are present
+        full_temporal = extract_dates_and_years(full_source_text) if full_source_text else source_temporal
         temporal_ok = True
-        if claim_temporal and source_temporal:
+        if claim_temporal and full_temporal:
             claim_years = [t["value"] for t in claim_temporal if t.get("type") == "year"]
-            source_years = [t["value"] for t in source_temporal if t.get("type") == "year"]
+            source_years = [t["value"] for t in full_temporal if t.get("type") == "year"]
             if claim_years and source_years:
                 temporal_ok = any(cy in source_years for cy in claim_years)
 
-        # Strict Supporting evidence standard
-        if passage_score >= 0.35 and entity_match and numerical_ok and temporal_ok and (source_has_action or passage_score >= 0.50):
+        # Strict Supporting evidence standard: require BOTH entity match AND genuine predicate overlap
+        predicate_aligned = kw_matched_count >= 1 and (kw_ratio >= 0.35 or kw_matched_count >= 2)
+        if passage_score >= 0.35 and entity_match and numerical_ok and temporal_ok and predicate_aligned:
             if claim_nums and source_nums and numerical_ok:
                 return (
                     EvidenceType.SUPPORTING,
@@ -544,7 +648,7 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
         # ==========================================
         # 5. Contextual or Insufficient
         # ==========================================
-        if entity_match or passage_score >= 0.2:
+        if entity_match and (kw_matched_count >= 1 or passage_score >= 0.25):
             return (
                 EvidenceType.CONTEXTUAL,
                 0.75,
@@ -556,5 +660,5 @@ class RuleBasedEvidenceAnalyzer(EvidenceAnalyzer):
             EvidenceType.INSUFFICIENT,
             0.80,
             EvidenceRelevance.LOW,
-            "Insufficient evidence: Source content does not provide conclusive information regarding this claim."
+            "Insufficient evidence: Source content does not provide conclusive relevant information regarding this claim."
         )

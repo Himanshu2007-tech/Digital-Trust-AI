@@ -188,7 +188,7 @@ export default function HistoryDetailPage() {
       return (
         <Badge variant="emerald" className="gap-1.5 px-3 py-1 text-xs">
           <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>VERIFIED SUPPORTED</span>
+          <span>VERIFIED CORRECT (SUPPORTED)</span>
         </Badge>
       );
     }
@@ -196,7 +196,7 @@ export default function HistoryDetailPage() {
       return (
         <Badge variant="rose" className="gap-1.5 px-3 py-1 text-xs">
           <XCircle className="w-3.5 h-3.5" />
-          <span>VERIFIED CONTRADICTED</span>
+          <span>VERIFIED INCORRECT (CONTRADICTED)</span>
         </Badge>
       );
     }
@@ -205,6 +205,14 @@ export default function HistoryDetailPage() {
         <Badge variant="amber" className="gap-1.5 px-3 py-1 text-xs">
           <AlertTriangle className="w-3.5 h-3.5" />
           <span>MISLEADING CLAIMS</span>
+        </Badge>
+      );
+    }
+    if (norm === "UNVERIFIED" || norm === "INSUFFICIENT_EVIDENCE") {
+      return (
+        <Badge variant="cyan" className="gap-1.5 px-3 py-1 text-xs">
+          <HelpCircle className="w-3.5 h-3.5" />
+          <span>UNVERIFIED</span>
         </Badge>
       );
     }
@@ -403,27 +411,42 @@ export default function HistoryDetailPage() {
             </div>
           </div>
 
-          {/* Verdict and Confidence Callout */}
-          <div className="bg-slate-800/80 rounded-xl p-4 border border-slate-700/80 min-w-[220px] text-center space-y-2">
-            <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider block">
-              Overall Verification Verdict
-            </span>
-            <div className="flex justify-center">{getVerdictBadge(dossier.verdict)}</div>
-            {dossier.confidence_percentage !== null && dossier.confidence_percentage !== undefined && (
-              <div className="pt-1 space-y-1">
-                <div className="flex justify-between text-[11px] font-mono text-slate-300">
-                  <span>Evidence Confidence:</span>
-                  <span className="font-bold text-cyan-400">{dossier.confidence_percentage}%</span>
+          {/* Argument Comparison Callout (No Bar Graph) */}
+          {(() => {
+            const suppArgs = (dossier.evidence || []).filter(
+              (ev: any) => (ev.evidence_type || "").toUpperCase() === "SUPPORTING"
+            ).length;
+            const contraArgs = (dossier.evidence || []).filter(
+              (ev: any) => (ev.evidence_type || "").toUpperCase() === "CONTRADICTING"
+            ).length;
+            const isVerified = suppArgs > contraArgs;
+            return (
+              <div className="bg-slate-800/80 rounded-xl p-4 border border-slate-700/80 min-w-[240px] text-center space-y-2.5">
+                <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider block">
+                  Argument Comparison
+                </span>
+                <div className="flex justify-center">
+                  <Badge
+                    variant={isVerified ? "emerald" : contraArgs > suppArgs ? "rose" : "slate"}
+                    className="gap-1.5 px-3 py-1 text-xs"
+                  >
+                    {isVerified ? <CheckCircle2 className="w-3.5 h-3.5" /> : <HelpCircle className="w-3.5 h-3.5" />}
+                    <span>{isVerified ? "Verified" : "Unverified"}</span>
+                  </Badge>
                 </div>
-                <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-cyan-400 rounded-full"
-                    style={{ width: `${dossier.confidence_percentage}%` }}
-                  />
+                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono pt-1">
+                  <div className="p-2 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-emerald-300">
+                    <div className="text-base font-bold">{suppArgs}</div>
+                    <div>Supporting</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300">
+                    <div className="text-base font-bold">{contraArgs}</div>
+                    <div>Contradicting</div>
+                  </div>
                 </div>
               </div>
-            )}
-          </div>
+            );
+          })()}
         </div>
       </Card>
 

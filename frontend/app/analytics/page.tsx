@@ -124,16 +124,19 @@ export default function AnalyticsPage() {
   const getVerdictBadge = (verdictStr: string) => {
     const v = (verdictStr || "").toUpperCase();
     if (v.includes("TRUE") || v.includes("SUPPORTED")) {
-      return <Badge variant="emerald" size="sm">{v}</Badge>;
+      return <Badge variant="emerald" size="sm">SUPPORTED (CORRECT)</Badge>;
     }
     if (v.includes("FALSE") || v.includes("CONTRADICTED")) {
-      return <Badge variant="rose" size="sm">{v}</Badge>;
+      return <Badge variant="rose" size="sm">CONTRADICTED (INCORRECT)</Badge>;
     }
     if (v.includes("MISLEADING")) {
-      return <Badge variant="amber" size="sm">{v}</Badge>;
+      return <Badge variant="amber" size="sm">MISLEADING</Badge>;
     }
     if (v.includes("MIXED")) {
-      return <Badge variant="indigo" size="sm">{v}</Badge>;
+      return <Badge variant="indigo" size="sm">MIXED</Badge>;
+    }
+    if (v === "UNVERIFIED" || v === "INSUFFICIENT_EVIDENCE") {
+      return <Badge variant="cyan" size="sm">UNVERIFIED</Badge>;
     }
     return <Badge variant="slate" size="sm">{v || "UNVERIFIED"}</Badge>;
   };

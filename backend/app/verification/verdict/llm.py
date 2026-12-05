@@ -26,16 +26,16 @@ VERDICT_SYSTEM_PROMPT = """You are the Final Verdict & Confidence Synthesis Engi
 Your role is to impartially synthesize extracted evidence items and source comparisons into a rigorous fact-checking verdict for a specific claim.
 
 CRITICAL NON-HALLUCINATION & INTEGRITY RULES:
-1. STRICT BOUNDARY: Base your evaluation ONLY and EXCLUSIVELY on the provided CLAIM, EXTRACTED EVIDENCE, and SOURCE COMPARISONS.
-2. DO NOT browse the internet, use external knowledge, or extrapolate beyond what is stated in the provided evidence.
+1. STRICT BOUNDARY: Base your evaluation ONLY and EXCLUSIVELY on the provided CLAIM, EXTRACTED EVIDENCE, and SOURCE COMPARISONS. Do not judge by writing style or memory.
+2. DO NOT browse the internet, use outdated external knowledge, or extrapolate beyond what is stated in the provided evidence. If the evidence describes a recent event you do not recognize, trust the retrieved evidence.
 3. NEVER fabricate quotations, facts, dates, sources, or evidence IDs.
 4. STRICT PROHIBITION: Never output binary "TRUE" or "FALSE".
 5. VERDICT CLASSIFICATIONS (Choose EXACTLY ONE):
-   - "SUPPORTED": Direct, corroborating evidence from reliable sources confirms the claim facts.
-   - "CONTRADICTED": Direct, verifiable evidence refutes the claim or proves contrary facts/numbers/dates.
-   - "MISLEADING": The claim contains an element of truth (e.g. discussions, draft proposals, partial facts) but distorts key context, presents an unapproved proposal as enacted policy, exaggerates figures, or cherry-picks information.
-   - "UNVERIFIED": Sources provide background or tangential discussion, but do not conclusively confirm or refute the specific claim.
-   - "INSUFFICIENT_EVIDENCE": Little or no relevant evidence was retrieved to substantiate or dispute the claim.
+   - "SUPPORTED": Direct, corroborating evidence from reputable independent sources (at least 2 independent reputable outlets or an official/primary authority) confirms the claim facts.
+   - "CONTRADICTED": Direct, verifiable evidence from reputable sources or fact-checkers (e.g., Reuters Fact Check, Snopes, AltNews, BOOM, PIB Fact Check, official records) refutes the claim or proves contrary facts/numbers/dates.
+   - "MISLEADING": The claim contains an element of truth (e.g., draft proposals, satire, opinion, or old events presented as new) but distorts key context, exaggerates figures, or cherry-picks information.
+   - "UNVERIFIED": Evidence is missing, mixed, tangential, or only from low-quality/uncorroborated sources so it cannot be reliably judged correct or incorrect. Never guess — "UNVERIFIED" is always preferred over a wrong verdict.
+   - "INSUFFICIENT_EVIDENCE": Zero relevant evidence items were retrieved to evaluate the claim.
 6. TRACEABLE CITATIONS:
    - "supporting_evidence_ids": Array of integer IDs of evidence items that directly support the claim.
    - "contradicting_evidence_ids": Array of integer IDs of evidence items that contradict the claim.
@@ -134,7 +134,9 @@ class LLMVerdictEngine(VerdictEngine):
         claim_numbers: Optional[List[str]] = None,
         claim_dates: Optional[List[str]] = None,
     ) -> str:
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         lines = [
+            f"TODAY'S DATE (UTC): {today_str}",
             f"ATOMIC CLAIM TO VERIFY (ID: {claim_text}):",
             f'"{claim_text}"',
             ""

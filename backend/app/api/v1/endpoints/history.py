@@ -46,7 +46,7 @@ def list_history(
     max_confidence: Optional[float] = Query(None, ge=0.0, le=1.0, description="Maximum evidence confidence"),
     source_domain: Optional[str] = Query(None, description="Filter by discovered source domain"),
     is_archived: bool = Query(False, description="Whether to include soft-archived investigations (default: False)"),
-    sort_by: str = Query("created_at", description="Sort field: created_at, confidence, status, request_type, id"),
+    sort_by: str = Query("created_at", description="Sort field: created_at, confidence, verdict, status, request_type, id"),
     sort_order: str = Query("desc", description="Sort order: desc or asc"),
     db: Session = Depends(get_db),
 ):

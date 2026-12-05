@@ -191,7 +191,7 @@ export default function HistoryPage() {
       return (
         <Badge variant="emerald" size="sm" className="gap-1">
           <CheckCircle2 className="w-3 h-3" />
-          <span>SUPPORTED</span>
+          <span>SUPPORTED (CORRECT)</span>
         </Badge>
       );
     }
@@ -199,7 +199,7 @@ export default function HistoryPage() {
       return (
         <Badge variant="rose" size="sm" className="gap-1">
           <XCircle className="w-3 h-3" />
-          <span>CONTRADICTED</span>
+          <span>CONTRADICTED (INCORRECT)</span>
         </Badge>
       );
     }
@@ -208,6 +208,14 @@ export default function HistoryPage() {
         <Badge variant="amber" size="sm" className="gap-1">
           <AlertTriangle className="w-3 h-3" />
           <span>MISLEADING</span>
+        </Badge>
+      );
+    }
+    if (norm === "UNVERIFIED" || norm === "INSUFFICIENT_EVIDENCE") {
+      return (
+        <Badge variant="cyan" size="sm" className="gap-1">
+          <HelpCircle className="w-3 h-3" />
+          <span>UNVERIFIED</span>
         </Badge>
       );
     }
@@ -399,10 +407,11 @@ export default function HistoryPage() {
             className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-surface-borderDark bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs focus:ring-1 focus:ring-cyan-500"
           >
             <option value="all">All Verdicts</option>
-            <option value="SUPPORTED">Supported</option>
-            <option value="CONTRADICTED">Contradicted</option>
+            <option value="SUPPORTED">Supported (Correct)</option>
+            <option value="CONTRADICTED">Contradicted (Incorrect)</option>
             <option value="MISLEADING">Misleading</option>
-            <option value="UNVERIFIED">Unverified</option>
+            <option value="MIXED">Mixed</option>
+            <option value="UNVERIFIED">Unverified (Insufficient Data)</option>
           </select>
 
           {/* Source Domain filter */}
@@ -426,7 +435,10 @@ export default function HistoryPage() {
             <select
               value={`${sortBy}_${sortOrder}`}
               onChange={(e) => {
-                const [sb, so] = e.target.value.split("_");
+                const val = e.target.value;
+                const splitIdx = val.lastIndexOf("_");
+                const sb = val.slice(0, splitIdx);
+                const so = val.slice(splitIdx + 1);
                 setSortBy(sb);
                 setSortOrder(so as "asc" | "desc");
                 setPage(1);
@@ -437,6 +449,8 @@ export default function HistoryPage() {
               <option value="created_at_asc">Date: Oldest First</option>
               <option value="confidence_desc">Confidence: Highest</option>
               <option value="confidence_asc">Confidence: Lowest</option>
+              <option value="verdict_asc">Verdict: A → Z</option>
+              <option value="verdict_desc">Verdict: Z → A</option>
             </select>
           </div>
         </div>

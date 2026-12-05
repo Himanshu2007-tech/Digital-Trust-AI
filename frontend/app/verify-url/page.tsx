@@ -125,14 +125,14 @@ export default function VerifyUrlPage() {
       case "SUPPORTED":
         return {
           variant: "emerald" as const,
-          label: "Supported",
-          desc: "Corroborated by independent, high-credibility external reporting."
+          label: "Supported (Correct)",
+          desc: "Verified Correct — Corroborated by independent, high-credibility external reporting."
         };
       case "CONTRADICTED":
         return {
           variant: "rose" as const,
-          label: "Contradicted",
-          desc: "Directly refuted by verifiable evidence from independent sources."
+          label: "Contradicted (Incorrect)",
+          desc: "Verified Incorrect — Directly refuted by verifiable evidence from independent sources."
         };
       case "MISLEADING":
         return {
@@ -150,14 +150,14 @@ export default function VerifyUrlPage() {
         return {
           variant: "cyan" as const,
           label: "Unverified",
-          desc: "Contextual reporting found, but insufficient direct confirmation."
+          desc: "Insufficient relevant data to reliably judge whether this claim is correct or incorrect."
         };
       case "INSUFFICIENT_EVIDENCE":
       default:
         return {
           variant: "slate" as const,
-          label: "Insufficient Evidence",
-          desc: "Insufficient independent evidence retrieved to substantiate or refute claims."
+          label: "Unverified (Insufficient Data)",
+          desc: "Insufficient relevant independent evidence retrieved to judge if claims are correct or incorrect."
         };
     }
   };
@@ -209,29 +209,25 @@ export default function VerifyUrlPage() {
     return "CONTEXTUAL";
   };
 
-  // Calculate confidence meter metrics
-  const overallConfidence = result?.verdict?.overall_confidence ?? 0;
-  const confidencePercent = Math.round(overallConfidence * 100);
-  const confidenceRingColor =
-    overallConfidence >= 0.70
-      ? "stroke-emerald-500"
-      : overallConfidence >= 0.40
-      ? "stroke-amber-500"
-      : "stroke-rose-500";
-
-  const confidenceLevelText =
-    overallConfidence >= 0.75
-      ? "High"
-      : overallConfidence >= 0.45
-      ? "Moderate"
-      : "Low";
-
-  const confidenceExplanation =
-    overallConfidence >= 0.75
-      ? "Strong independent evidence and high source corroboration consensus."
-      : overallConfidence >= 0.45
-      ? "Moderate evidence found across discovered reporting, with some variance or incomplete coverage."
-      : "Low confidence due to sparse independent corroboration or conflicting accounts.";
+  // Evaluate solely by comparing Supporting vs Contradicting argument counts
+  const supportingArgumentsCount = (result?.evidence || []).filter(
+    (ev) => ev.evidence_type === "SUPPORTING"
+  ).length;
+  const contradictingArgumentsCount = (result?.evidence || []).filter(
+    (ev) => ev.evidence_type === "CONTRADICTING"
+  ).length;
+  const isVerifiedByCount = supportingArgumentsCount > contradictingArgumentsCount;
+  const verificationStatusLabel = isVerifiedByCount ? "Verified" : "Unverified";
+  const verificationStatusVariant = isVerifiedByCount
+    ? ("emerald" as const)
+    : contradictingArgumentsCount > supportingArgumentsCount
+    ? ("rose" as const)
+    : ("slate" as const);
+  const verificationStatusReason = isVerifiedByCount
+    ? `Verified — Supporting arguments (${supportingArgumentsCount}) outnumber contradicting arguments (${contradictingArgumentsCount}).`
+    : contradictingArgumentsCount > supportingArgumentsCount
+    ? `Unverified — Contradicting arguments (${contradictingArgumentsCount}) outnumber supporting arguments (${supportingArgumentsCount}).`
+    : `Unverified — Insufficient or equal supporting (${supportingArgumentsCount}) and contradicting (${contradictingArgumentsCount}) arguments to verify.`;
 
   interface DisplayClaim {
     id: number;
@@ -430,339 +426,225 @@ export default function VerifyUrlPage() {
         </Card>
       )}
 
-      {/* 4. Professional Two-Column Results Layout */}
+      {/* 4. Argument Comparison Results Layout (No Graph) */}
       {result && (
         <div className="space-y-8">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-            {/* Left Column: Verification Result & Extracted Claims (2 columns wide on desktop) */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Overall Verdict & Article Summary Card */}
-              <Card className="p-6 space-y-5">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                    Overall Verification Verdict
-                  </span>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Badge
-                      variant={getVerdictBadgeProps(result.verdict?.overall_verdict).variant}
-                      size="md"
-                    >
-                      {getVerdictBadgeProps(result.verdict?.overall_verdict).label}
-                    </Badge>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      {getVerdictBadgeProps(result.verdict?.overall_verdict).desc}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Concise Verdict Explanation */}
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                  <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">
-                    Executive Summary:
-                  </p>
-                  <p>{result.verdict?.summary || result.message}</p>
-                </div>
-
-                {/* Insufficient Evidence Clarification Note */}
-                {result.verdict?.overall_verdict === "INSUFFICIENT_EVIDENCE" && (
-                  <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 flex items-start gap-2.5">
-                    <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-semibold block text-slate-900 dark:text-slate-100">
-                        Insufficient Independent Corroboration
-                      </span>
-                      <span>
-                        Independent reporting was insufficient to confirm or refute the claims. Digital Trust AI refrains from forcing a definitive verdict when independent verification cannot be established.
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Extracted Article Details */}
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-surface-borderDark bg-slate-50/50 dark:bg-slate-900/30 space-y-2.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Article Under Investigation
-                      </span>
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                        {result.article.title || result.article.domain || "News Article"}
-                      </h3>
-                    </div>
-                    {result.article.original_url && (
-                      <a
-                        href={sanitizeHref(result.article.original_url)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors shrink-0"
-                        title="Open article in new tab"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-200/60 dark:border-slate-800">
-                    <div className="flex items-center gap-1.5">
-                      <Building className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Publisher: <strong>{result.article.publisher || result.article.domain}</strong></span>
-                    </div>
-                    <span>&bull;</span>
-                    <div className="flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Published: <strong>{result.article.published_at || "Date unavailable"}</strong></span>
-                    </div>
-                    <span>&bull;</span>
-                    <span>Length: <strong>{result.article.word_count || 0} words</strong></span>
-                  </div>
-                </div>
-              </Card>
-
-              {/* Extracted Claims & Individual Status Badges */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Extracted Article Claims ({claimItems.length})
-                  </h4>
-                  <span className="text-[11px] text-slate-400">
-                    Verified against independent sources
+          <div className="space-y-6">
+            {/* Argument Count Verdict & Article Summary Card */}
+            <Card className="p-6 space-y-5">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                  Verification Result
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Badge variant={verificationStatusVariant} size="md">
+                    {verificationStatusLabel}
+                  </Badge>
+                  <span className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                    {verificationStatusReason}
                   </span>
                 </div>
-
-                {claimItems.map((item, idx) => {
-                  const { supporting, contradicting } = getClaimEvidence(item);
-                  return (
-                    <Card key={idx} className="p-4 sm:p-5 space-y-3 border-l-4 border-l-cyan-500">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant={getVerdictBadgeProps(item.verdict).variant} size="sm">
-                            {item.verdict}
-                          </Badge>
-                          <span className="text-xs text-slate-500 font-mono">
-                            Confidence: {Math.round(item.confidence * 100)}%
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-400 font-mono">
-                          Claim #{idx + 1}
-                        </span>
-                      </div>
-
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug">
-                        &ldquo;{item.text}&rdquo;
-                      </p>
-
-                      {item.explanation && (
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed bg-slate-50/70 dark:bg-slate-900/40 p-3 rounded-lg border border-slate-200/70 dark:border-slate-800">
-                          <strong className="text-slate-700 dark:text-slate-300">Analysis:</strong> {item.explanation}
-                        </p>
-                      )}
-
-                      {/* Supporting & Contradicting Evidence Citations */}
-                      {(supporting.length > 0 || contradicting.length > 0) && (
-                        <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                            Evidence Citations:
-                          </span>
-
-                          {/* Supporting Evidence Excerpt */}
-                          {supporting.map((ev, sIdx) => (
-                            <div
-                              key={`sup-${sIdx}`}
-                              className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-50/30 dark:bg-emerald-950/15 space-y-1.5 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5">
-                                  <Badge variant="emerald" size="sm">
-                                    <CheckCircle2 className="w-3 h-3 mr-0.5" />
-                                    SUPPORTING
-                                  </Badge>
-                                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                    {ev.publisher || ev.domain || "Independent Source"}
-                                  </span>
-                                </div>
-                                {ev.url && (
-                                  <a
-                                    href={sanitizeHref(ev.url)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 text-[11px]"
-                                  >
-                                    <span>Source</span>
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                )}
-                              </div>
-                              <blockquote className="text-slate-700 dark:text-slate-300 italic text-[11px] sm:text-xs leading-relaxed">
-                                &ldquo;{ev.evidence_text || ev.snippet}&rdquo;
-                              </blockquote>
-                            </div>
-                          ))}
-
-                          {/* Contradicting Evidence Excerpt */}
-                          {contradicting.map((ev, cIdx) => (
-                            <div
-                              key={`con-${cIdx}`}
-                              className="p-3 rounded-xl border border-rose-500/30 bg-rose-50/30 dark:bg-rose-950/15 space-y-1.5 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5">
-                                  <Badge variant="rose" size="sm">
-                                    <AlertTriangle className="w-3 h-3 mr-0.5" />
-                                    CONTRADICTING
-                                  </Badge>
-                                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                    {ev.publisher || ev.domain || "Independent Source"}
-                                  </span>
-                                </div>
-                                {ev.url && (
-                                  <a
-                                    href={sanitizeHref(ev.url)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 text-[11px]"
-                                  >
-                                    <span>Source</span>
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                )}
-                              </div>
-                              <blockquote className="text-slate-700 dark:text-slate-300 italic text-[11px] sm:text-xs leading-relaxed">
-                                &ldquo;{ev.evidence_text || ev.snippet}&rdquo;
-                              </blockquote>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </Card>
-                  );
-                })}
               </div>
-            </div>
 
-            {/* Right Column: Medium Circular Confidence Graph & Score Display */}
-            <div className="lg:col-span-1 space-y-6">
-              <Card className="p-6 space-y-5">
-                <div className="text-center space-y-4">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-                    Confidence Score
+              {/* Supporting vs Contradicting Arguments Counter */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-50/40 dark:bg-emerald-950/15 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 block">
+                        Supporting Arguments
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Independent sources confirming claims
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-300">
+                    {supportingArgumentsCount}
                   </span>
+                </div>
 
-                  {/* Circular SVG Confidence Meter */}
-                  <div className="relative w-28 h-28 mx-auto flex items-center justify-center">
-                    <svg className="w-28 h-28 transform -rotate-90" viewBox="0 0 100 100">
-                      <circle
-                        cx="50"
-                        cy="50"
-                        r="38"
-                        className="stroke-slate-200 dark:stroke-slate-800"
-                        strokeWidth="8"
-                        fill="none"
-                      />
-                      <circle
-                        cx="50"
-                        cy="50"
-                        r="38"
-                        className={confidenceRingColor}
-                        strokeWidth="8"
-                        strokeDasharray={238.76}
-                        strokeDashoffset={238.76 - overallConfidence * 238.76}
-                        strokeLinecap="round"
-                        fill="none"
-                        style={{ transition: "stroke-dashoffset 0.8s ease-in-out" }}
-                      />
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                      <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-none">
-                        {confidencePercent}%
+                <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-50/40 dark:bg-rose-950/15 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                    <div>
+                      <span className="text-xs font-semibold text-rose-800 dark:text-rose-300 block">
+                        Contradicting Arguments
                       </span>
-                      <span className="text-[10px] uppercase font-semibold text-slate-400 mt-1">
-                        Confidence
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Independent sources refuting claims
                       </span>
                     </div>
                   </div>
-
-                  {/* Brief Confidence Label */}
-                  <div className="pt-1">
-                    <span
-                      className={`inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                        overallConfidence >= 0.70
-                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
-                          : overallConfidence >= 0.40
-                          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30"
-                          : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30"
-                      }`}
-                    >
-                      {confidenceLevelText} Confidence
-                    </span>
-                  </div>
-
-                  {/* Plain-Language Explanation of Evidence Strength */}
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed px-2">
-                    {confidenceExplanation}
-                  </p>
-
-                  <p className="text-[11px] text-slate-400 dark:text-slate-500 italic px-2">
-                    Score reflects independent evidence quality, source agreement, and corroboration depth.
-                  </p>
+                  <span className="text-2xl font-bold font-mono text-rose-700 dark:text-rose-300">
+                    {contradictingArgumentsCount}
+                  </span>
                 </div>
+              </div>
 
-                {/* Evidence Synthesis Breakdown */}
-                {result.verdict && (
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-2">
+              {/* Extracted Article Details */}
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-surface-borderDark bg-slate-50/50 dark:bg-slate-900/30 space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                      Claim Verdict Breakdown
+                      Article Under Investigation
                     </span>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">Supported</span>
-                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                          {result.verdict.supported_count || 0}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                        <span className="text-rose-600 dark:text-rose-400 font-medium">Contradicted</span>
-                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                          {result.verdict.contradicted_count || 0}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                        <span className="text-amber-600 dark:text-amber-400 font-medium">Misleading</span>
-                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                          {result.verdict.misleading_count || 0}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                        <span className="text-slate-500 dark:text-slate-400 font-medium">Unverified</span>
-                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                          {(result.verdict.unverified_count || 0) +
-                            (result.verdict.insufficient_count || 0)}
-                        </span>
-                      </div>
-                    </div>
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                      {result.article.title || result.article.domain || "News Article"}
+                    </h3>
                   </div>
-                )}
-
-                {/* Methodological Caveats & Limitations */}
-                {result.verdict?.limitations && result.verdict.limitations.length > 0 && (
-                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-900 dark:text-amber-200 space-y-2">
-                    <div className="font-semibold flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Caveats & Limitations</span>
-                    </div>
-                    <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-800 dark:text-amber-300">
-                      {result.verdict.limitations.map((lim, lIdx) => (
-                        <li key={lIdx}>{lim}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Request Metadata Footer */}
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 text-[11px] font-mono text-slate-400 flex items-center justify-between">
-                  <span>Request #{result.request_id}</span>
-                  <span>{displaySources.length} sources evaluated</span>
+                  {result.article.original_url && (
+                    <a
+                      href={sanitizeHref(result.article.original_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors shrink-0"
+                      title="Open article in new tab"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                 </div>
-              </Card>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                  <div className="flex items-center gap-1.5">
+                    <Building className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Publisher: <strong>{result.article.publisher || result.article.domain}</strong></span>
+                  </div>
+                  <span>&bull;</span>
+                  <div className="flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Published: <strong>{result.article.published_at || "Date unavailable"}</strong></span>
+                  </div>
+                  <span>&bull;</span>
+                  <span>Length: <strong>{result.article.word_count || 0} words</strong></span>
+                </div>
+              </div>
+            </Card>
+
+            {/* Extracted Claims & Individual Argument Counts */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Extracted Article Claims ({claimItems.length})
+                </h4>
+                <span className="text-[11px] text-slate-400">
+                  Request #{result.request_id} &bull; {displaySources.length} independent sources
+                </span>
+              </div>
+
+              {claimItems.map((item, idx) => {
+                const { supporting, contradicting } = getClaimEvidence(item);
+                const claimIsVerified = supporting.length > contradicting.length;
+                return (
+                  <Card key={idx} className="p-4 sm:p-5 space-y-3 border-l-4 border-l-cyan-500">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          variant={claimIsVerified ? "emerald" : contradicting.length > supporting.length ? "rose" : "slate"}
+                          size="sm"
+                        >
+                          {claimIsVerified ? "Verified" : "Unverified"}
+                        </Badge>
+                        <span className="text-xs text-slate-500 font-mono">
+                          {supporting.length} Supporting / {contradicting.length} Contradicting
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 font-mono">
+                        Claim #{idx + 1}
+                      </span>
+                    </div>
+
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                      &ldquo;{item.text}&rdquo;
+                    </p>
+
+                    {item.explanation && (
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed bg-slate-50/70 dark:bg-slate-900/40 p-3 rounded-lg border border-slate-200/70 dark:border-slate-800">
+                        <strong className="text-slate-700 dark:text-slate-300">Analysis:</strong> {item.explanation}
+                      </p>
+                    )}
+
+                    {/* Supporting & Contradicting Evidence Citations */}
+                    {(supporting.length > 0 || contradicting.length > 0) && (
+                      <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Evidence Citations:
+                        </span>
+
+                        {/* Supporting Evidence Excerpt */}
+                        {supporting.map((ev, sIdx) => (
+                          <div
+                            key={`sup-${sIdx}`}
+                            className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-50/30 dark:bg-emerald-950/15 space-y-1.5 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <Badge variant="emerald" size="sm">
+                                  <CheckCircle2 className="w-3 h-3 mr-0.5" />
+                                  SUPPORTING
+                                </Badge>
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                  {ev.publisher || ev.domain || "Independent Source"}
+                                </span>
+                              </div>
+                              {ev.url && (
+                                <a
+                                  href={sanitizeHref(ev.url)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 text-[11px]"
+                                >
+                                  <span>Source</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
+                            <blockquote className="text-slate-700 dark:text-slate-300 italic text-[11px] sm:text-xs leading-relaxed">
+                              &ldquo;{ev.evidence_text || ev.snippet}&rdquo;
+                            </blockquote>
+                          </div>
+                        ))}
+
+                        {/* Contradicting Evidence Excerpt */}
+                        {contradicting.map((ev, cIdx) => (
+                          <div
+                            key={`con-${cIdx}`}
+                            className="p-3 rounded-xl border border-rose-500/30 bg-rose-50/30 dark:bg-rose-950/15 space-y-1.5 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <Badge variant="rose" size="sm">
+                                  <AlertTriangle className="w-3 h-3 mr-0.5" />
+                                  CONTRADICTING
+                                </Badge>
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                  {ev.publisher || ev.domain || "Independent Source"}
+                                </span>
+                              </div>
+                              {ev.url && (
+                                <a
+                                  href={sanitizeHref(ev.url)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 text-[11px]"
+                                >
+                                  <span>Source</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
+                            <blockquote className="text-slate-700 dark:text-slate-300 italic text-[11px] sm:text-xs leading-relaxed">
+                              &ldquo;{ev.evidence_text || ev.snippet}&rdquo;
+                            </blockquote>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
             </div>
           </div>
 

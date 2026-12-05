@@ -51,13 +51,37 @@ class RuleBasedVerdictEngine(VerdictEngine):
         # ==========================================
         # 1. No Meaningful Evidence Case
         # ==========================================
-        if not evidence or len(insuff_items) == len(evidence):
+        if not evidence:
             verdict = VerdictType.INSUFFICIENT_EVIDENCE
             confidence = 0.15
             conf_level = ConfidenceLevel.LOW
             explanation = (
                 "No sufficiently relevant or conclusive evidence was discovered across indexed web sources "
                 "to verify or refute this claim."
+            )
+            return ClaimVerdictItem(
+                claim_id=claim_id,
+                claim_text=claim_text,
+                verdict=verdict,
+                confidence=confidence,
+                confidence_level=conf_level,
+                evidence_strength=EvidenceStrength.INSUFFICIENT,
+                explanation=explanation,
+                supporting_evidence_ids=supp_ids,
+                contradicting_evidence_ids=contra_ids,
+                contextual_evidence_ids=ctx_ids,
+                limitations=limitations,
+                methodology_version="truthlens-v1.0",
+                generated_at=datetime.now(timezone.utc)
+            )
+
+        if len(insuff_items) == len(evidence):
+            verdict = VerdictType.UNVERIFIED
+            confidence = 0.20
+            conf_level = ConfidenceLevel.LOW
+            explanation = (
+                "Retrieved web sources did not contain sufficient relevant evidence to determine whether "
+                "this claim is correct or incorrect. Classified as Unverified."
             )
             return ClaimVerdictItem(
                 claim_id=claim_id,
@@ -141,14 +165,49 @@ class RuleBasedVerdictEngine(VerdictEngine):
         # 3. Direct Contradiction Case
         # ==========================================
         if contra_items and not supp_items:
-            verdict = VerdictType.CONTRADICTED
+            def _get_contra_dom(e) -> str:
+                if e.domain:
+                    return e.domain.lower()
+                if e.url:
+                    from urllib.parse import urlparse
+                    return (urlparse(e.url).netloc or "").lower()
+                return ""
+
+            authoritative_contra = [
+                e for e in contra_items
+                if EvidenceEvaluator.get_item_source_quality(e) >= 0.90
+                and e.relevance in (EvidenceRelevance.HIGH, EvidenceRelevance.MEDIUM)
+            ]
+            credible_contra = [
+                e for e in contra_items
+                if EvidenceEvaluator.get_item_source_quality(e) >= 0.70
+                and e.relevance in (EvidenceRelevance.HIGH, EvidenceRelevance.MEDIUM)
+            ]
+            unique_contra_domains = {_get_contra_dom(e) for e in credible_contra if _get_contra_dom(e)}
+
+            is_contradicted = bool(
+                authoritative_contra
+                or any(e.relevance == EvidenceRelevance.HIGH for e in credible_contra)
+                or len(unique_contra_domains) >= 2
+            )
+
+            top_contra = contra_items[0]
+            if is_contradicted:
+                verdict = VerdictType.CONTRADICTED
+                explanation = (
+                    f"Reliable evidence directly contradicts the claim: {top_contra.explanation or 'Conflicting assertions identified.'} "
+                    f"Source ({top_contra.domain or top_contra.publisher or 'publisher'}) explicitly reports contrary facts."
+                )
+            else:
+                verdict = VerdictType.UNVERIFIED
+                explanation = (
+                    f"Potential contradiction was noted ({top_contra.domain or top_contra.publisher or 'web source'}), "
+                    f"but the claim lacks sufficient relevant evidence from authoritative or reputable fact-checking "
+                    f"sources to definitively judge it incorrect."
+                )
+
             confidence, conf_level, _ = EvidenceEvaluator.calculate_confidence_score(
                 evidence, comparisons, verdict
-            )
-            top_contra = contra_items[0]
-            explanation = (
-                f"Reliable evidence directly contradicts the claim: {top_contra.explanation or 'Conflicting assertions identified.'} "
-                f"Source ({top_contra.domain or top_contra.publisher or 'publisher'}) explicitly reports contrary facts."
             )
             return ClaimVerdictItem(
                 claim_id=claim_id,

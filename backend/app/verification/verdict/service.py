@@ -249,7 +249,7 @@ class VerdictService:
             elif (supported_count > 0 or contradicted_count > 0 or misleading_count > 0) and (unverified_count > 0 or insufficient_count > 0):
                 # Partial verification of composite submission
                 overall_verdict = VerdictType.MIXED
-            elif unverified_count > 0 and insufficient_count == 0:
+            elif unverified_count > 0:
                 overall_verdict = VerdictType.UNVERIFIED
             else:
                 overall_verdict = VerdictType.INSUFFICIENT_EVIDENCE

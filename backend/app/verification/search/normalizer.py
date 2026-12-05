@@ -206,7 +206,9 @@ def validate_and_normalize_result(
     snippet: str,
     query: str,
     provider: str,
-    published_at: Optional[str] = None
+    published_at: Optional[str] = None,
+    publisher_override: Optional[str] = None,
+    domain_override: Optional[str] = None,
 ) -> Optional[dict]:
     """
     Validates, canonicalizes, and enriches a raw search result.
@@ -229,11 +231,15 @@ def validate_and_normalize_result(
         # Reject SSRF risks or unparseable URLs
         return None
 
-    domain = extract_domain(canonical)
+    domain = (domain_override or extract_domain(canonical)).lower()
+    if domain.startswith("www."):
+        domain = domain[4:]
     if not domain or "." not in domain:
         return None
 
     source_type, publisher, country = classify_source(domain, canonical)
+    if publisher_override:
+        publisher = publisher_override.strip() or publisher
     syndication = detect_syndication(title, snippet)
 
     clean_title = (title or domain).strip()

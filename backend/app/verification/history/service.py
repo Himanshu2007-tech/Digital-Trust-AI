@@ -127,7 +127,12 @@ class HistoryService:
         # 5. Verdict filtering
         if verdict and verdict.lower() != "all":
             verdict_clean = verdict.strip().upper()
-            q = q.filter(func.upper(VerificationResult.overall_verdict) == verdict_clean)
+            if verdict_clean == "UNVERIFIED":
+                q = q.filter(
+                    func.upper(VerificationResult.overall_verdict).in_(["UNVERIFIED", "INSUFFICIENT_EVIDENCE"])
+                )
+            else:
+                q = q.filter(func.upper(VerificationResult.overall_verdict) == verdict_clean)
 
         # 6. Date Range filtering
         if from_date:
@@ -181,6 +186,8 @@ class HistoryService:
         order_fn = desc if sort_order.lower() == "desc" else asc
         if sort_by == "confidence":
             q = q.order_by(order_fn(VerificationResult.confidence))
+        elif sort_by == "verdict":
+            q = q.order_by(order_fn(VerificationResult.overall_verdict))
         elif sort_by == "status":
             q = q.order_by(order_fn(VerificationRequest.status))
         elif sort_by == "request_type":

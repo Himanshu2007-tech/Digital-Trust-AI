@@ -260,20 +260,20 @@ export default function VerifyInformationPage() {
       case "SUPPORTED":
         return {
           variant: "emerald" as const,
-          label: "SUPPORTED",
+          label: "SUPPORTED (CORRECT)",
           border: "border-emerald-500/40",
           bg: "bg-emerald-500/10",
           text: "text-emerald-400",
-          desc: "Corroborated by high-credibility reporting."
+          desc: "Verified Correct — Corroborated by high-credibility independent reporting."
         };
       case "CONTRADICTED":
         return {
           variant: "rose" as const,
-          label: "CONTRADICTED",
+          label: "CONTRADICTED (INCORRECT)",
           border: "border-rose-500/40",
           bg: "bg-rose-500/10",
           text: "text-rose-400",
-          desc: "Directly refuted by verifiable evidence."
+          desc: "Verified Incorrect — Directly refuted by verifiable evidence."
         };
       case "MISLEADING":
         return {
@@ -300,17 +300,17 @@ export default function VerifyInformationPage() {
           border: "border-cyan-500/40",
           bg: "bg-cyan-500/10",
           text: "text-cyan-400",
-          desc: "Contextual reporting found, but insufficient direct proof."
+          desc: "Insufficient relevant data to reliably judge whether this claim is correct or incorrect."
         };
       case "INSUFFICIENT_EVIDENCE":
       default:
         return {
           variant: "slate" as const,
-          label: "INSUFFICIENT EVIDENCE",
+          label: "UNVERIFIED",
           border: "border-slate-500/40",
           bg: "bg-slate-500/10",
           text: "text-slate-400",
-          desc: "No relevant sources or verifiable statements found."
+          desc: "Insufficient relevant sources found to judge if this claim is correct or incorrect."
         };
     }
   };
@@ -328,21 +328,24 @@ export default function VerifyInformationPage() {
     return true;
   });
 
-  const overallConfidence = result?.verdict?.overall_confidence ?? 0;
-  const confidencePercent = Math.round(overallConfidence * 100);
-  const confidenceRingColor =
-    overallConfidence >= 0.70
-      ? "stroke-emerald-500"
-      : overallConfidence >= 0.40
-      ? "stroke-amber-500"
-      : "stroke-rose-500";
-
-  const confidenceLevelText =
-    overallConfidence >= 0.75
-      ? "High"
-      : overallConfidence >= 0.45
-      ? "Moderate"
-      : "Low";
+  const supportingArgumentsCount = (result?.evidence || []).filter(
+    (item) => item.evidence_type === "SUPPORTING"
+  ).length;
+  const contradictingArgumentsCount = (result?.evidence || []).filter(
+    (item) => item.evidence_type === "CONTRADICTING"
+  ).length;
+  const isVerifiedByCount = supportingArgumentsCount > contradictingArgumentsCount;
+  const verificationStatusLabel = isVerifiedByCount ? "Verified" : "Unverified";
+  const verificationStatusVariant = isVerifiedByCount
+    ? ("emerald" as const)
+    : contradictingArgumentsCount > supportingArgumentsCount
+    ? ("rose" as const)
+    : ("slate" as const);
+  const verificationStatusReason = isVerifiedByCount
+    ? `Verified — Supporting arguments (${supportingArgumentsCount}) outnumber contradicting arguments (${contradictingArgumentsCount}).`
+    : contradictingArgumentsCount > supportingArgumentsCount
+    ? `Unverified — Contradicting arguments (${contradictingArgumentsCount}) outnumber supporting arguments (${supportingArgumentsCount}).`
+    : `Unverified — Insufficient or equal supporting (${supportingArgumentsCount}) and contradicting (${contradictingArgumentsCount}) arguments to verify.`;
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto pb-12">
@@ -474,90 +477,57 @@ export default function VerifyInformationPage() {
       {/* 4. Verification Results Layout */}
       {result && (
         <section className="space-y-6">
-          {/* Verdict Card with Medium-Sized Circular Confidence Graph on Right */}
+          {/* Argument Count Comparison Card (Verified vs Unverified, No Graph) */}
           <div className="rounded-2xl border border-slate-200/90 dark:border-surface-borderDark bg-white dark:bg-[#0c1427] p-6 shadow-xs space-y-5">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-              {/* Left: Overall Verdict & Concise Explanation */}
-              <div className="space-y-3 flex-1 min-w-0">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                    Overall Verification Verdict
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Verification Result
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Badge variant={verificationStatusVariant} size="md">
+                    {verificationStatusLabel}
+                  </Badge>
+                  <span className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                    {verificationStatusReason}
                   </span>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Badge variant={getVerdictBadgeProps(result.verdict?.overall_verdict || "UNVERIFIED").variant} size="md">
-                      {result.verdict?.overall_verdict || "UNVERIFIED"}
-                    </Badge>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      {getVerdictBadgeProps(result.verdict?.overall_verdict || "UNVERIFIED").desc}
+                </div>
+              </div>
+            </div>
+
+            {/* Supporting vs Contradicting Arguments Counter */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-50/40 dark:bg-emerald-950/15 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 block">
+                      Supporting Arguments
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Sources confirming the claim
                     </span>
                   </div>
                 </div>
-
-                {/* Concise Explanation */}
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                  <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">Executive Summary:</p>
-                  <p>{result.verdict?.summary || result.message}</p>
-                </div>
-
-                {/* Claim Breakdown Badges */}
-                {result.verdict && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                    <span className="text-[11px] text-slate-400 mr-1">Claim Findings:</span>
-                    {result.verdict.supported_count > 0 && (
-                      <Badge variant="emerald" size="sm">{result.verdict.supported_count} Supported</Badge>
-                    )}
-                    {result.verdict.contradicted_count > 0 && (
-                      <Badge variant="rose" size="sm">{result.verdict.contradicted_count} Contradicted</Badge>
-                    )}
-                    {result.verdict.misleading_count > 0 && (
-                      <Badge variant="amber" size="sm">{result.verdict.misleading_count} Misleading</Badge>
-                    )}
-                    {result.verdict.unverified_count > 0 && (
-                      <Badge variant="cyan" size="sm">{result.verdict.unverified_count} Unverified</Badge>
-                    )}
-                    {result.verdict.insufficient_count > 0 && (
-                      <Badge variant="slate" size="sm">{result.verdict.insufficient_count} Insufficient</Badge>
-                    )}
-                  </div>
-                )}
+                <span className="text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-300">
+                  {supportingArgumentsCount}
+                </span>
               </div>
 
-              {/* Right: Medium-Sized Circular Confidence Graph */}
-              <div className="flex flex-col items-center justify-center p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-surface-borderDark shrink-0 self-center md:self-stretch">
-                <div className="relative w-24 h-24 flex items-center justify-center">
-                  <svg className="w-24 h-24 transform -rotate-90" viewBox="0 0 100 100">
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="38"
-                      className="stroke-slate-200 dark:stroke-slate-800"
-                      strokeWidth="8"
-                      fill="none"
-                    />
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="38"
-                      className={confidenceRingColor}
-                      strokeWidth="8"
-                      strokeDasharray={238.76}
-                      strokeDashoffset={238.76 - (overallConfidence * 238.76)}
-                      strokeLinecap="round"
-                      fill="none"
-                      style={{ transition: "stroke-dashoffset 0.8s ease-in-out" }}
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-xl font-bold font-mono text-slate-900 dark:text-white leading-none">
-                      {confidencePercent}%
+              <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-50/40 dark:bg-rose-950/15 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <div>
+                    <span className="text-xs font-semibold text-rose-800 dark:text-rose-300 block">
+                      Contradicting Arguments
                     </span>
-                    <span className="text-[10px] uppercase font-semibold text-slate-400 mt-1">
-                      Confidence
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Sources refuting the claim
                     </span>
                   </div>
                 </div>
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 mt-2">
-                  {confidenceLevelText} Confidence
+                <span className="text-2xl font-bold font-mono text-rose-700 dark:text-rose-300">
+                  {contradictingArgumentsCount}
                 </span>
               </div>
             </div>
@@ -830,7 +800,13 @@ export default function VerifyInformationPage() {
               <div className="space-y-3">
                 {result.claims.map((claim, idx) => {
                   const claimVerdict = (result.claim_verdicts || []).find((v) => v.claim_id === claim.db_id);
-                  const verdictProps = claimVerdict ? getVerdictBadgeProps(claimVerdict.verdict) : null;
+                  const claimSupp = (result.evidence || []).filter(
+                    (e) => e.claim_id === claim.db_id && e.evidence_type === "SUPPORTING"
+                  ).length;
+                  const claimContra = (result.evidence || []).filter(
+                    (e) => e.claim_id === claim.db_id && e.evidence_type === "CONTRADICTING"
+                  ).length;
+                  const claimIsVerified = claimSupp > claimContra;
 
                   return (
                     <div
@@ -841,11 +817,17 @@ export default function VerifyInformationPage() {
                         <span className="text-xs font-bold text-slate-500">
                           Claim #{idx + 1}
                         </span>
-                        {claimVerdict && verdictProps && (
-                          <Badge variant={verdictProps.variant} size="sm">
-                            {claimVerdict.verdict} &bull; {Math.round(claimVerdict.confidence * 100)}%
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-mono text-slate-500">
+                            {claimSupp} Supporting / {claimContra} Contradicting
+                          </span>
+                          <Badge
+                            variant={claimIsVerified ? "emerald" : claimContra > claimSupp ? "rose" : "slate"}
+                            size="sm"
+                          >
+                            {claimIsVerified ? "Verified" : "Unverified"}
                           </Badge>
-                        )}
+                        </div>
                       </div>
 
                       <p className="text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100">

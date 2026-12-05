@@ -107,11 +107,11 @@ class SearchQueryGenerator:
                     break
 
         # -------------------------------------------------------------
-        # Level 4: Fact-Check Targeted Query
+        # Level 4: Fact-Check Targeted Query (promote priority so max_queries=2 also checks fact-checks)
         # -------------------------------------------------------------
-        subject_tokens = entities[:1] or core_tokens[:3]
+        subject_tokens = entities[:2] or core_tokens[:4]
         if subject_tokens:
-            add_query(f"{' '.join(subject_tokens)} fact check", "LEVEL_4_FACT_CHECK", priority=4)
+            add_query(f"{' '.join(subject_tokens)} fact check", "LEVEL_4_FACT_CHECK", priority=2)
 
         # Fallback if no queries were generated
         if not generated:

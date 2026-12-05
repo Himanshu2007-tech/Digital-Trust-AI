@@ -155,7 +155,7 @@ def verify_text(
                     claim_id=c_rec.id,
                     db=db,
                     max_queries=2,
-                    max_results_per_query=4
+                    max_results_per_query=6
                 )
                 for a in audits:
                     search_queries_schemas.append(SearchQueryAuditSchema(

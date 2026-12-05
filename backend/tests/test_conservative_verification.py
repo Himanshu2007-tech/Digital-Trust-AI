@@ -246,3 +246,200 @@ def test_credible_conflicting_sources_yield_mixed():
 
     assert verdict_res.verdict == VerdictType.MIXED
     assert "Conflicting reporting" in verdict_res.explanation
+
+
+def test_tangential_two_entities_cannot_support():
+    """
+    Test: Merely matching two entity names (e.g. NASA and Delhi) without predicate
+    overlap must NOT produce SUPPORTING evidence or SUPPORTED verdict.
+    """
+    analyzer = RuleBasedEvidenceAnalyzer()
+    engine = RuleBasedVerdictEngine()
+
+    claim = "NASA confirmed aliens landed in Delhi."
+    snippet = "NASA officials visited Delhi on Tuesday for bilateral space talks."
+
+    ev1 = analyzer.analyze_evidence(
+        claim_id=7,
+        claim_text=claim,
+        source_id=101,
+        source_title="NASA Delhi visit",
+        source_snippet=snippet,
+        source_url="https://reuters.com/science/nasa-delhi",
+        source_domain="reuters.com",
+        claim_entities=["NASA", "Delhi"],
+    )
+    ev2 = analyzer.analyze_evidence(
+        claim_id=7,
+        claim_text=claim,
+        source_id=102,
+        source_title="Space cooperation in Delhi",
+        source_snippet="Representatives from NASA met partners in Delhi this week.",
+        source_url="https://bbc.com/news/science-nasa-delhi",
+        source_domain="bbc.com",
+        claim_entities=["NASA", "Delhi"],
+    )
+
+    assert ev1.evidence_type != EvidenceType.SUPPORTING
+    assert ev2.evidence_type != EvidenceType.SUPPORTING
+
+    verdict_res = engine.determine_verdict(
+        claim_id=7, claim_text=claim, evidence=[ev1, ev2], comparisons=[]
+    )
+    assert verdict_res.verdict == VerdictType.UNVERIFIED
+
+
+def test_benign_negation_does_not_false_contradict():
+    """
+    Test: An incidental negation word ('not') unrelated to the main predicate must NOT
+    falsely flip a contextual/supporting report into CONTRADICTING.
+    """
+    analyzer = RuleBasedEvidenceAnalyzer()
+    claim = "WHO approved new malaria vaccine for children."
+    snippet = "WHO approved the new malaria vaccine for children, though supply is not yet global."
+
+    ev = analyzer.analyze_evidence(
+        claim_id=8,
+        claim_text=claim,
+        source_id=103,
+        source_title="WHO malaria vaccine rollout",
+        source_snippet=snippet,
+        source_url="https://who.int/news/malaria-vaccine",
+        source_domain="who.int",
+        claim_entities=["WHO"],
+    )
+
+    assert ev.evidence_type != EvidenceType.CONTRADICTING
+
+
+def test_low_quality_blog_contradiction_abstains_to_unverified():
+    """
+    Test: A single uncorroborated blog or unknown domain contradicting a claim
+    must NOT mark it CONTRADICTED; must abstain to UNVERIFIED.
+    """
+    engine = RuleBasedVerdictEngine()
+    ev = make_item(
+        id=1,
+        claim_id=9,
+        evidence_type=EvidenceType.CONTRADICTING,
+        domain="randomrumor.wordpress.com",
+        publisher="Random Blog",
+        evidence_text="We deny that this event ever happened.",
+        relevance=EvidenceRelevance.HIGH,
+    )
+
+    verdict_res = engine.determine_verdict(
+        claim_id=9,
+        claim_text="Ministry launched national scholarship portal.",
+        evidence=[ev],
+        comparisons=[],
+    )
+    assert verdict_res.verdict == VerdictType.UNVERIFIED
+
+
+def test_all_insufficient_retrieved_sources_yields_unverified():
+    """
+    Test: When retrieved sources exist but none contain relevant data,
+    verdict must be UNVERIFIED rather than SUPPORTED or CONTRADICTED.
+    """
+    engine = RuleBasedVerdictEngine()
+    ev = make_item(
+        id=1,
+        claim_id=10,
+        evidence_type=EvidenceType.INSUFFICIENT,
+        domain="example.com",
+        publisher="Example",
+        evidence_text="Unrelated weather update for coastal towns.",
+        relevance=EvidenceRelevance.LOW,
+    )
+
+    verdict_res = engine.determine_verdict(
+        claim_id=10,
+        claim_text="Central Bank launched new retail bond scheme.",
+        evidence=[ev],
+        comparisons=[],
+    )
+    assert verdict_res.verdict == VerdictType.UNVERIFIED
+
+
+def test_multi_claim_unverified_plus_insufficient_yields_unverified():
+    """
+    Test: When a multi-claim request has UNVERIFIED and INSUFFICIENT_EVIDENCE claims
+    and zero corroborated/refuted claims, overall verdict must be UNVERIFIED.
+    """
+    from app.database.session import SessionLocal
+    from app.models.verification_request import VerificationRequest
+    from app.models.claim import Claim
+    from app.models.evidence import Evidence
+    from app.verification.verdict.service import VerdictService
+
+    db = SessionLocal()
+    try:
+        req = VerificationRequest(request_type="text", content="Claim U1 and Claim I2.", status="processing")
+        db.add(req)
+        db.flush()
+
+        c1 = Claim(request_id=req.id, claim_text="Claim U1", status="extracted")
+        c2 = Claim(request_id=req.id, claim_text="Claim I2", status="extracted")
+        db.add_all([c1, c2])
+        db.flush()
+
+        ev1 = Evidence(
+            claim_id=c1.id, evidence_type="CONTEXTUAL", evidence_text="General background without confirmation.",
+            snippet="General background without confirmation.", url="https://bbc.com/news/bg", relevance="MEDIUM",
+            relevance_score=0.6, confidence_in_extraction=0.8
+        )
+        db.add(ev1)
+        db.commit()
+
+        service = VerdictService(engine=RuleBasedVerdictEngine())
+        final_res = service.finalize_request(request_id=req.id, db=db, reevaluate_claims=True)
+
+        assert final_res.overall_verdict == VerdictType.UNVERIFIED
+        assert final_res.unverified_count >= 1
+    finally:
+        db.close()
+
+
+def test_history_unverified_filter_and_verdict_sort():
+    """
+    Test: HistoryService filtering by UNVERIFIED matches both UNVERIFIED and INSUFFICIENT_EVIDENCE,
+    and sort_by='verdict' orders results cleanly without error.
+    """
+    from app.database.session import SessionLocal
+    from app.models.verification_request import VerificationRequest
+    from app.models.verification_result import VerificationResult
+    from app.verification.history.service import HistoryService, compute_content_hash
+
+    db = SessionLocal()
+    try:
+        r1 = VerificationRequest(
+            request_type="text", content="SortTestUnverified 1",
+            content_hash=compute_content_hash("SortTestUnverified 1"), status="completed"
+        )
+        r2 = VerificationRequest(
+            request_type="text", content="SortTestInsufficient 2",
+            content_hash=compute_content_hash("SortTestInsufficient 2"), status="completed"
+        )
+        db.add_all([r1, r2])
+        db.flush()
+
+        db.add_all([
+            VerificationResult(
+                request_id=r1.id, claim_id=None, verdict="UNVERIFIED", overall_verdict="UNVERIFIED",
+                confidence=0.35, confidence_score=0.35, explanation="Unverified item"
+            ),
+            VerificationResult(
+                request_id=r2.id, claim_id=None, verdict="INSUFFICIENT_EVIDENCE", overall_verdict="INSUFFICIENT_EVIDENCE",
+                confidence=0.15, confidence_score=0.15, explanation="Insufficient item"
+            ),
+        ])
+        db.commit()
+
+        svc = HistoryService()
+        res = svc.get_history(db=db, query="SortTest", verdict="UNVERIFIED", sort_by="verdict", sort_order="asc")
+        verdicts = {item.verdict for item in res.items}
+        assert "UNVERIFIED" in verdicts
+        assert "INSUFFICIENT_EVIDENCE" in verdicts
+    finally:
+        db.close()
