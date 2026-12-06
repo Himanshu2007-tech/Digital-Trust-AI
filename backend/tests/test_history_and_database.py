@@ -289,3 +289,106 @@ def test_history_reverify_text(client: TestClient, db_session: Session):
     # Verify original request remains intact
     db_session.refresh(orig_req)
     assert orig_req.status == "completed"
+
+
+def test_history_list_postgresql_no_json_distinct(client: TestClient, db_session: Session):
+    """
+    Regression: get_history() must not emit SELECT DISTINCT across joinedload(VerificationResult)
+    JSON columns or fail when sorting by confidence/verdict in PostgreSQL.
+    """
+    from sqlalchemy import and_
+    from sqlalchemy.dialects import postgresql
+    from sqlalchemy.orm import selectinload
+
+    q = (
+        db_session.query(VerificationRequest)
+        .outerjoin(
+            VerificationResult,
+            and_(
+                VerificationRequest.id == VerificationResult.request_id,
+                VerificationResult.claim_id.is_(None),
+            ),
+        )
+        .options(
+            selectinload(VerificationRequest.verification_result),
+            selectinload(VerificationRequest.claims),
+            selectinload(VerificationRequest.media_file),
+        )
+        .order_by(VerificationResult.confidence.desc())
+    )
+    compiled_pg = str(q.statement.compile(dialect=postgresql.dialect()))
+    select_clause = compiled_pg.split("FROM")[0].upper()
+    assert "DISTINCT" not in select_clause
+
+    res = client.get("/api/history?page=1&page_size=12&is_archived=false&sort_by=confidence&sort_order=desc")
+    assert res.status_code == 200
+
+
+def test_history_detail_with_search_query_and_evidence_type(client: TestClient, db_session: Session):
+    """
+    Regression: GET /api/history/{request_id} must handle SearchQuery rows cleanly
+    (without failing on missing strategy_level column) and expose evidence_type on evidence items.
+    """
+    from app.models.evidence import Evidence
+    from app.models.search_query import SearchQuery
+    from app.models.source import Source
+
+    req = VerificationRequest(
+        request_type="text",
+        content="PG detail regression check",
+        content_hash=compute_content_hash("PG detail regression check"),
+        status="completed",
+        is_archived=False,
+    )
+    db_session.add(req)
+    db_session.flush()
+    try:
+        claim = Claim(request_id=req.id, claim_text="PG detail regression claim", status="verified")
+        db_session.add(claim)
+        db_session.flush()
+
+        src = Source(name="Reuters", domain="reuters.com", url="https://reuters.com/pg-regression")
+        db_session.add(src)
+        db_session.flush()
+        claim.sources.append(src)
+
+        sq = SearchQuery(
+            claim_id=claim.id,
+            query_text="PG detail regression query",
+            search_engine="duckduckgo",
+            results_count=1,
+            status="success",
+        )
+        ev = Evidence(
+            claim_id=claim.id,
+            source_id=src.id,
+            evidence_type="SUPPORTING",
+            direction="SUPPORTING",
+            evidence_text="Confirmed by source.",
+            snippet="Confirmed by source.",
+            url="https://reuters.com/pg-regression",
+            relevance="HIGH",
+            relevance_score=0.9,
+        )
+        vr = VerificationResult(
+            request_id=req.id,
+            claim_id=None,
+            verdict="SUPPORTED",
+            overall_verdict="SUPPORTED",
+            confidence=0.9,
+            confidence_score=0.9,
+            explanation="Verified",
+        )
+        db_session.add_all([sq, ev, vr])
+        db_session.commit()
+
+        resp = client.get(f"/api/history/{req.id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert len(body["queries"]) == 1
+        assert body["queries"][0]["strategy_level"] is None
+        assert len(body["evidence"]) == 1
+        assert body["evidence"][0]["evidence_type"] == "SUPPORTING"
+    finally:
+        db_session.delete(req)
+        db_session.commit()

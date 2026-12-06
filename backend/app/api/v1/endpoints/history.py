@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Depends, Query, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Query, HTTPException, Response, status as http_status
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -73,7 +73,7 @@ def list_history(
     except Exception as exc:
         logger.error(f"Error querying verification history: {exc}", exc_info=True)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve verification history from database.",
         )
 
@@ -147,7 +147,7 @@ def get_history_filters(db: Session = Depends(get_db)):
     except Exception as exc:
         logger.error(f"Error getting history filter options: {exc}", exc_info=True)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve history filter options.",
         )
 
@@ -178,7 +178,7 @@ def check_duplicate(
     except Exception as exc:
         logger.error(f"Error checking duplicate: {exc}", exc_info=True)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to check duplicate verification.",
         )
 
@@ -197,7 +197,7 @@ def get_history_detail(
         record = history_service.get_history_detail(request_id=request_id, db=db)
         if not record:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail=f"Verification request #{request_id} not found in database.",
             )
         return record
@@ -206,7 +206,7 @@ def get_history_detail(
     except Exception as exc:
         logger.error(f"Error fetching verification detail for #{request_id}: {exc}", exc_info=True)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to retrieve verification details for request #{request_id}.",
         )
 
@@ -225,7 +225,7 @@ def reverify_investigation(
         result = history_service.reverify_request(request_id=request_id, db=db)
         if result.status == "failed" and result.new_request_id == 0:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=http_status.HTTP_400_BAD_REQUEST,
                 detail=result.message,
             )
         return result
@@ -234,7 +234,7 @@ def reverify_investigation(
     except Exception as exc:
         logger.error(f"Error reverifying request #{request_id}: {exc}", exc_info=True)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to re-verify request #{request_id}: {str(exc)}",
         )
 
@@ -260,7 +260,7 @@ def archive_investigation(
         record = history_service.archive_request(request_id=request_id, db=db, archive=target_archive)
         if not record:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail=f"Verification request #{request_id} not found in database.",
             )
         return {
@@ -274,6 +274,6 @@ def archive_investigation(
     except Exception as exc:
         logger.error(f"Error archiving request #{request_id}: {exc}", exc_info=True)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to update archive status for request #{request_id}.",
         )

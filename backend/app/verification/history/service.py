@@ -198,13 +198,15 @@ class HistoryService:
             q = q.order_by(order_fn(VerificationRequest.created_at))
 
         # 11. Pagination & Eager Loading
+        # Avoid DISTINCT across joinedload(VerificationResult) because PostgreSQL cannot
+        # apply DISTINCT across JSON columns or sort by unprojected columns.
         offset = (page - 1) * page_size
         records = (
             q.options(
-                joinedload(VerificationRequest.verification_result),
+                selectinload(VerificationRequest.verification_result),
                 selectinload(VerificationRequest.claims),
+                selectinload(VerificationRequest.media_file),
             )
-            .distinct()
             .offset(offset)
             .limit(page_size)
             .all()
@@ -305,13 +307,18 @@ class HistoryService:
         seen_query_ids = set()
 
         # Query all sources associated with this request's claims
-        discovered_sources = (
+        raw_discovered_sources = (
             db.query(Source)
             .join(Claim.sources)
             .filter(Claim.request_id == r.id)
-            .distinct()
             .all()
         )
+        seen_source_ids = set()
+        discovered_sources = []
+        for s in raw_discovered_sources:
+            if s.id not in seen_source_ids:
+                seen_source_ids.add(s.id)
+                discovered_sources.append(s)
         sources_list = [
             {
                 "id": s.id,
@@ -368,6 +375,7 @@ class HistoryService:
                         "source_id": ev.source_id,
                         "evidence_text": ev.evidence_text,
                         "snippet": ev.snippet,
+                        "evidence_type": ev.evidence_type,
                         "direction": ev.direction,
                         "relevance_score": ev.relevance_score,
                         "publisher": getattr(ev, "publisher", None) or (src_obj.publisher if src_obj else None),
@@ -399,7 +407,7 @@ class HistoryService:
                     queries_list.append({
                         "id": qy.id,
                         "query_text": qy.query_text,
-                        "strategy_level": qy.strategy_level,
+                        "strategy_level": getattr(qy, "strategy_level", None),
                         "search_engine": qy.search_engine,
                         "results_count": qy.results_count,
                         "status": qy.status,
