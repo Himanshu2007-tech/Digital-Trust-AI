@@ -1,5 +1,5 @@
 import React from "react";
-import { ShieldCheck, AlertTriangle, HelpCircle, CheckCircle2, XCircle } from "lucide-react";
+import { ShieldCheck, AlertTriangle, HelpCircle } from "lucide-react";
 
 interface VerificationBannerProps {
   supportingCount: number;
@@ -92,33 +92,6 @@ export function VerificationBanner({
             <p className="text-xs font-medium text-slate-600 dark:text-slate-300 max-w-xl">
               {subtitle}
             </p>
-          </div>
-        </div>
-
-        {/* Clean argument tally badge without graphs */}
-        <div className="flex items-center gap-3 self-start md:self-center rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/75 dark:bg-slate-950/60 px-4 py-3 backdrop-blur-sm shadow-sm">
-          <div className="flex items-center gap-2 pr-3 border-r border-slate-200 dark:border-slate-800">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
-                Support
-              </span>
-              <span className="text-lg font-extrabold font-mono text-emerald-700 dark:text-emerald-300 leading-tight">
-                {supportingCount}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 pl-1">
-            <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
-                Contradict
-              </span>
-              <span className="text-lg font-extrabold font-mono text-rose-700 dark:text-rose-300 leading-tight">
-                {contradictingCount}
-              </span>
-            </div>
           </div>
         </div>
       </div>
